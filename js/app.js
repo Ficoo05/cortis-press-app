@@ -1,0 +1,916 @@
+/**
+ * CORTIS-PRESS Main Application Controller
+ */
+
+import {
+  COMPARISON_TABLE,
+  DEFAULT_CALIBRATION_CURVES,
+  DUAL_RISK_MATRIX,
+  EPIDEMIOLOGY_STATS,
+  FIVE_LAYERS,
+  LIGHTING_SIMULATION_PRESETS,
+  PSS10_ITEMS,
+  REFERENCE_CARD_PATCHES,
+  REFERENCES,
+  WORKFLOW_STEPS
+} from './pkm-data.js';
+import {
+  analyzeScan,
+  answerColorQuestion,
+  buildCurveDeltaESeries,
+  clampByte,
+  rgbToHex
+} from './color-ai.js';
+import {
+  renderCalibrationChart,
+  renderHistoryTrendChart,
+  renderScatterChart
+} from './charts.js';
+import { downloadReferenceCardPNG, renderInlineReferenceCardSVG } from './refcard.js';
+import { DEMO_SCENARIOS, PatchScanner } from './scanner.js';
+
+const STORAGE_KEYS = {
+  curves: 'cortis_press_curves_v1',
+  history: 'cortis_press_history_v1',
+  validation: 'cortis_press_validation_v1'
+};
+
+const state = {
+  curves: loadJson(STORAGE_KEYS.curves, structuredClone(DEFAULT_CALIBRATION_CURVES)),
+  history: loadJson(STORAGE_KEYS.history, []),
+  validation: loadJson(STORAGE_KEYS.validation, []),
+  latestScan: null,
+  activeLayerId: 'L4',
+  pssAnswers: new Array(10).fill(1)
+};
+
+function loadJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    showToast('Penyimpanan lokal penuh — hapus beberapa riwayat lama.');
+  }
+}
+
+function esc(str) {
+  return String(str ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function formatSimpleMarkdown(text) {
+  return esc(text)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>');
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function downloadBlob(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function hexToRgbArray(hex) {
+  const clean = hex.replace('#', '');
+  return [
+    parseInt(clean.slice(0, 2), 16) || 0,
+    parseInt(clean.slice(2, 4), 16) || 0,
+    parseInt(clean.slice(4, 6), 16) || 0
+  ];
+}
+
+// ---------- Inisialisasi Navigasi Tab ----------
+function initTabs() {
+  const buttons = document.querySelectorAll('.nav-btn[data-tab]');
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      buttons.forEach((b) => b.classList.toggle('active', b.dataset.tab === target));
+      document.querySelectorAll('.tab-panel').forEach((p) => {
+        p.classList.toggle('active', p.id === `tab-${target}`);
+      });
+      if (target === 'lab') renderLabTab();
+      if (target === 'riwayat') renderHistoryTab();
+      if (target === 'validasi') renderValidationOutputs();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+}
+
+// ---------- Inisialisasi Scanner ----------
+let scanner;
+
+function initScanner() {
+  const canvas = document.getElementById('scannerCanvas');
+  const scenarioSelect = document.getElementById('demoScenarioSelect');
+  const lightingSelect = document.getElementById('demoLightingSelect');
+  const modeBadge = document.getElementById('scanModeBadge');
+
+  DEMO_SCENARIOS.forEach((s) => {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = s.label;
+    scenarioSelect.appendChild(opt);
+  });
+  scenarioSelect.value = 'ganda';
+
+  LIGHTING_SIMULATION_PRESETS.forEach((l) => {
+    const opt = document.createElement('option');
+    opt.value = l.id;
+    opt.textContent = `${l.label}`;
+    lightingSelect.appendChild(opt);
+  });
+  lightingSelect.value = 'led_warm';
+
+  scanner = new PatchScanner(canvas, {
+    onChange: () => {
+      if (scanner.mode !== 'camera') runAnalysis(false);
+    }
+  });
+
+  scenarioSelect.addEventListener('change', () => {
+    scanner.setDemo(scenarioSelect.value, lightingSelect.value);
+    modeBadge.textContent = 'Mode: Simulasi Cahaya';
+    document.getElementById('btnCaptureFrame').style.display = 'none';
+  });
+
+  lightingSelect.addEventListener('change', () => {
+    scanner.setDemo(scenarioSelect.value, lightingSelect.value);
+    modeBadge.textContent = 'Mode: Simulasi Cahaya';
+    document.getElementById('btnCaptureFrame').style.display = 'none';
+  });
+
+  document.getElementById('calModeSelect').addEventListener('change', () => runAnalysis(false));
+  document.getElementById('reactionMinuteInput').addEventListener('change', () => runAnalysis(false));
+
+  document.getElementById('btnResetRoi').addEventListener('click', () => {
+    scanner.resetRois();
+    showToast('Posisi kotak ROI dikembalikan ke awal.');
+  });
+
+  document.getElementById('btnAnalyzeScan').addEventListener('click', () => {
+    if (scanner.mode === 'camera') {
+      scanner.captureCameraFrame();
+      document.getElementById('btnCaptureFrame').style.display = 'none';
+      modeBadge.textContent = 'Mode: Foto Kamera';
+    }
+    runAnalysis(true);
+  });
+
+  // Upload foto
+  const uploadInput = document.getElementById('fileUploadInput');
+  document.getElementById('btnUploadTrigger').addEventListener('click', () => uploadInput.click());
+  uploadInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      await scanner.loadImageFile(file);
+      modeBadge.textContent = `Mode: Foto (${file.name.slice(0, 20)})`;
+      document.getElementById('btnCaptureFrame').style.display = 'none';
+      showToast('Foto dimuat. Geser kotak ROI ke Kanal A, B, dan Kartu Warna.');
+    } catch (err) {
+      showToast(err.message);
+    }
+    uploadInput.value = '';
+  });
+
+  // Kamera langsung
+  const btnCam = document.getElementById('btnStartCamera');
+  const btnCap = document.getElementById('btnCaptureFrame');
+  btnCam.addEventListener('click', async () => {
+    try {
+      await scanner.startCamera();
+      modeBadge.textContent = 'Mode: Kamera Langsung';
+      btnCap.style.display = 'inline-flex';
+      showToast('Kamera aktif. Posisikan patch + kartu warna di bingkai lalu tekan Ambil Foto.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+  btnCap.addEventListener('click', () => {
+    scanner.captureCameraFrame();
+    btnCap.style.display = 'none';
+    modeBadge.textContent = 'Mode: Foto Kamera';
+    showToast('Frame ditangkap — analisis warna AI selesai.');
+  });
+
+  document.getElementById('btnSaveScan').addEventListener('click', saveCurrentScanToHistory);
+  document.getElementById('btnQuickDownloadCard').addEventListener('click', () => {
+    downloadReferenceCardPNG();
+    showToast('Mengunduh Kartu Referensi Warna 300 DPI...');
+  });
+
+  // Jalankan analisis pertama secara otomatis untuk langsung menunjukkan akurasi CCM
+  runAnalysis(false);
+}
+
+function runAnalysis(showNotice = false) {
+  const samples = scanner.getSamples();
+  const calibrationMode = document.getElementById('calModeSelect').value;
+  const reactionMinute = Number(document.getElementById('reactionMinuteInput').value) || 15;
+
+  const result = analyzeScan({
+    ...samples,
+    curves: state.curves,
+    calibrationMode,
+    reactionMinute
+  });
+
+  result.thumbnail = scanner.getThumbnailDataUrl();
+  state.latestScan = result;
+
+  renderScanResult(result);
+  renderCalibrationDiagnostics(result);
+  updateStatusPill();
+
+  if (showNotice) {
+    showToast(`Analisis selesai — ${result.riskMatrix.title} (ΔE₀₀ ${result.calibration.meanDeltaEAfter})`);
+  }
+}
+
+function renderScanResult(r) {
+  document.getElementById('resultTimestamp').textContent =
+    `Dipindai ${new Date(r.timestamp).toLocaleTimeString('id-ID')} • Menit ke-${r.reactionMinute} • Keyakinan ${r.confidence}%`;
+
+  const container = document.getElementById('scanResultContainer');
+  const modeText =
+    r.calibration.mode === 'ccm-3x4'
+      ? 'CCM 3×4'
+      : r.calibration.mode === 'white-balance'
+        ? 'White Balance'
+        : 'RAW';
+
+  container.innerHTML = `
+    <div class="risk-banner ${r.riskMatrix.tone}">
+      <div class="risk-top">
+        <span class="risk-badge">${esc(r.riskMatrix.badge)}</span>
+        <span style="font-family:var(--font-mono);font-size:0.73rem;font-weight:700">
+          ${r.kanalA.isHighMatrix ? 'A: Tinggi' : 'A: Normal'} × ${r.kanalB.isHighMatrix ? 'B: Tinggi' : 'B: Normal'}
+        </span>
+      </div>
+      <h3 class="risk-title">${esc(r.riskMatrix.title)}</h3>
+      <p class="risk-desc">${esc(r.riskMatrix.summary)}</p>
+    </div>
+
+    <div class="cal-strip">
+      <div class="kpi-mini">
+        <span>Error ΔE₀₀ Sebelum → Sesudah</span>
+        <strong>${r.calibration.meanDeltaEBefore} → ${r.calibration.meanDeltaEAfter}</strong>
+      </div>
+      <div class="kpi-mini">
+        <span>Perbaikan AI (${modeText})</span>
+        <strong style="color:var(--safe)">${r.calibration.improvementPct}% lebih akurat</strong>
+      </div>
+      <div class="kpi-mini">
+        <span>Keyakinan Warna</span>
+        <strong>${r.confidence}%</strong>
+      </div>
+    </div>
+
+    <div class="channel-cards">
+      ${renderChannelCard(r.kanalA, 'a', 'Kanal A • Kortisol (Burnout)')}
+      ${renderChannelCard(r.kanalB, 'b', 'Kanal B • Na⁺/Cl⁻ & pH')}
+    </div>
+
+    <div class="ai-box">
+      <div class="ai-box-head">
+        <span>Ringkasan AI Kolorimetri</span>
+        <span>${r.isLabCalibrated ? '✓ ISO 3160-2 Lab' : 'Baseline Teoretis'}</span>
+      </div>
+      <p style="margin:0">${esc(r.aiSummary)}</p>
+    </div>
+
+    ${
+      r.warnings.length
+        ? `<ul class="warn-list">${r.warnings.map((w) => `<li>⚠ ${esc(w)}</li>`).join('')}</ul>`
+        : ''
+    }
+
+    <div>
+      <strong style="font-size:0.8rem">Rekomendasi Skrining:</strong>
+      <ul class="rec-list">${r.riskMatrix.recommendations.map((rec) => `<li>${esc(rec)}</li>`).join('')}</ul>
+    </div>
+  `;
+}
+
+function renderChannelCard(ch, cls, title) {
+  return `
+    <div class="ch-card ${cls}">
+      <div class="ch-head">
+        <span>${title}</span>
+        <span class="level-tag ${ch.levelTone}">${ch.level}</span>
+      </div>
+      <div class="ch-val">${ch.estimatedValue} <span class="ch-unit">${esc(ch.unit)}</span></div>
+      <div class="swatch-pair">
+        <span class="swatch" style="background:${ch.rawHex}" title="Mentah kamera: ${ch.rawHex}"></span>
+        <span>→</span>
+        <span class="swatch" style="background:${ch.hex}" title="Terkalibrasi AI: ${ch.hex}"></span>
+        <span><strong>${ch.hex}</strong></span>
+      </div>
+      <div class="mono-metrics">
+        RGB: ${ch.rgb.join(', ')}<br/>
+        HSV: ${ch.hsv.h}°, ${ch.hsv.s}%, ${ch.hsv.v}%<br/>
+        Lab: L*${ch.lab.L} a*${ch.lab.a} b*${ch.lab.b}<br/>
+        ΔE₀₀ kurva: <strong>${ch.curveDeltaE}</strong> (${esc(ch.nearestPoint.label)})
+      </div>
+    </div>
+  `;
+}
+
+function renderCalibrationDiagnostics(r) {
+  const el = document.getElementById('calibrationDiagnostics');
+  const l = r.calibration.lighting;
+  el.innerHTML = `
+    <div class="cal-strip">
+      <div class="kpi-mini">
+        <span>Deteksi Cahaya</span>
+        <strong style="font-size:0.82rem">${esc(l.label)}</strong>
+      </div>
+      <div class="kpi-mini">
+        <span>Rasio R/B Putih</span>
+        <strong>${l.rbRatio}</strong>
+      </div>
+      <div class="kpi-mini">
+        <span>ΔE₀₀ Maks Patch</span>
+        <strong>${r.calibration.maxDeltaEAfter}</strong>
+      </div>
+    </div>
+
+    <div class="patch-compare-grid">
+      ${r.calibration.patchResults
+        .map(
+          (p) => `
+        <div class="patch-chip" title="${esc(p.name)}: ΔE₀₀ ${p.dEBefore} → ${p.dEAfter}">
+          <div class="patch-bars">
+            <div style="background:${rgbToHex(p.measuredRgb)}"></div>
+            <div style="background:${rgbToHex(p.correctedRgb)}"></div>
+            <div style="background:${rgbToHex(p.targetRgb)}"></div>
+          </div>
+          <small><strong>${p.id}</strong> ${p.dEBefore}→${p.dEAfter}</small>
+        </div>
+      `
+        )
+        .join('')}
+    </div>
+
+    ${
+      l.flags.length
+        ? `<ul class="rec-list mt-12">${l.flags.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`
+        : `<p style="font-size:0.8rem;color:var(--safe);margin:10px 0 0"><strong>✓ Pencahayaan ideal.</strong> Semua 6 kotak kartu referensi terkalibrasi akurat.</p>`
+    }
+  `;
+}
+
+function saveCurrentScanToHistory() {
+  if (!state.latestScan) {
+    showToast('Belum ada hasil scan untuk disimpan.');
+    return;
+  }
+  const copy = { ...state.latestScan, id: `CP-${Date.now()}` };
+  state.history.unshift(copy);
+  if (state.history.length > 60) state.history = state.history.slice(0, 60);
+  saveJson(STORAGE_KEYS.history, state.history);
+  showToast('Hasil pemindaian disimpan ke Riwayat.');
+}
+
+// ---------- Asisten Tanya AI ----------
+function initAiChat() {
+  const msgs = document.getElementById('aiChatMessages');
+  const form = document.getElementById('aiChatForm');
+  const input = document.getElementById('aiChatInput');
+
+  const pushMsg = (text, role) => {
+    const div = document.createElement('div');
+    div.className = `chat-msg ${role}`;
+    div.innerHTML = formatSimpleMarkdown(text);
+    msgs.appendChild(div);
+    msgs.scrollTop = msgs.scrollHeight;
+  };
+
+  pushMsg(
+    'Halo! Saya **Asisten AI CORTIS-PRESS**. Saya siap menjelaskan akurasi warna (ΔE₀₀ / CCM), hasil pemindaian terbaru, kimia Kanal A & B, atau detail inovasi PKM-KC ini.',
+    'bot'
+  );
+
+  const ask = (text) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    pushMsg(trimmed, 'user');
+    const reply = answerColorQuestion(trimmed, state.latestScan, state.curves);
+    setTimeout(() => pushMsg(reply, 'bot'), 120);
+  };
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    ask(input.value);
+    input.value = '';
+  });
+
+  document.querySelectorAll('.chip-btn[data-prompt]').forEach((chip) => {
+    chip.addEventListener('click', () => ask(chip.dataset.prompt));
+  });
+}
+
+// ---------- Tab 2: Kalibrasi Lab ISO 3160-2 ----------
+function updateStatusPill() {
+  const pill = document.getElementById('calStatusPill');
+  if (!pill) return;
+  if (state.curves.isLabCalibrated) {
+    pill.textContent = `Terkalibrasi Lab (m-${state.curves.selectedMinute || 15})`;
+    pill.classList.remove('baseline');
+  } else {
+    pill.textContent = 'Baseline Teoretis';
+    pill.classList.add('baseline');
+  }
+}
+
+function initLabTab() {
+  document.getElementById('inlineRefCardWrap').innerHTML = renderInlineReferenceCardSVG();
+  document.getElementById('refPatchTableBody').innerHTML = REFERENCE_CARD_PATCHES.map(
+    (p) => `
+      <tr>
+        <td><strong>${p.id}</strong></td>
+        <td>${esc(p.name)}</td>
+        <td style="font-family:var(--font-mono);font-size:0.74rem">
+          <span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:${p.hex};border:1px solid #999;vertical-align:middle;margin-right:4px"></span>
+          ${p.hex} (${p.rgb.join(', ')})
+        </td>
+        <td>${esc(p.role)}</td>
+      </tr>`
+  ).join('');
+
+  document.getElementById('btnDownloadRefCard').addEventListener('click', () => {
+    downloadReferenceCardPNG();
+    showToast('Kartu Referensi Warna 300 DPI diunduh.');
+  });
+
+  document.getElementById('btnSaveLabCurves').addEventListener('click', () => {
+    const readRows = (tbodyId, targetPoints) => {
+      const rows = document.querySelectorAll(`#${tbodyId} tr`);
+      rows.forEach((tr, idx) => {
+        const inputs = tr.querySelectorAll('input[type="number"]');
+        targetPoints[idx].rgb = [
+          clampByte(Number(inputs[0].value)),
+          clampByte(Number(inputs[1].value)),
+          clampByte(Number(inputs[2].value))
+        ];
+      });
+    };
+    readRows('curveATableBody', state.curves.kanalA.points);
+    readRows('curveBTableBody', state.curves.kanalB.points);
+    state.curves.selectedMinute = Number(document.getElementById('labMinuteSelect').value) || 15;
+    state.curves.isLabCalibrated = true;
+    state.curves.calibratedAt = new Date().toISOString();
+    saveJson(STORAGE_KEYS.curves, state.curves);
+    renderLabTab();
+    runAnalysis(false);
+    showToast('Kurva kalibrasi ISO 3160-2 disimpan & langsung dipakai pemindai!');
+  });
+
+  document.getElementById('btnExportCurves').addEventListener('click', () => {
+    downloadBlob(
+      JSON.stringify(state.curves, null, 2),
+      'CORTIS-PRESS-kurva-kalibrasi-ISO3160-2.json',
+      'application/json'
+    );
+  });
+
+  const impInput = document.getElementById('importCurvesInput');
+  document.getElementById('btnImportCurvesTrigger').addEventListener('click', () => impInput.click());
+  impInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!parsed?.kanalA?.points || !parsed?.kanalB?.points) throw new Error('Format JSON tidak valid.');
+      state.curves = parsed;
+      saveJson(STORAGE_KEYS.curves, state.curves);
+      renderLabTab();
+      runAnalysis(false);
+      showToast('Kurva kalibrasi berhasil diimpor.');
+    } catch (err) {
+      showToast(err.message);
+    }
+    impInput.value = '';
+  });
+
+  document.getElementById('btnResetCurves').addEventListener('click', () => {
+    state.curves = structuredClone(DEFAULT_CALIBRATION_CURVES);
+    saveJson(STORAGE_KEYS.curves, state.curves);
+    renderLabTab();
+    runAnalysis(false);
+    showToast('Kurva dikembalikan ke baseline teoretis.');
+  });
+
+  renderLabTab();
+}
+
+function renderLabTab() {
+  document.getElementById('labMinuteSelect').value = String(state.curves.selectedMinute || 15);
+  document.getElementById('labCurveStatusBox').innerHTML = `
+    <div class="ai-box-head">
+      <span>Status: ${state.curves.isLabCalibrated ? '✓ Terkalibrasi Laboratorium' : 'Baseline Teoretis Pra-Lab'}</span>
+      <span>Menit ke-${state.curves.selectedMinute || 15}</span>
+    </div>
+    <p style="margin:0">${esc(state.curves.isLabCalibrated ? `Diperbarui pada ${new Date(state.curves.calibratedAt).toLocaleString('id-ID')}. Semua pemindaian menggunakan data ini.` : state.curves.note)}</p>
+  `;
+
+  const renderRows = (tbodyId, points) => {
+    const tbody = document.getElementById(tbodyId);
+    tbody.innerHTML = points
+      .map(
+        (pt, i) => `
+      <tr>
+        <td>${esc(pt.label)}</td>
+        <td style="font-family:var(--font-mono)">${pt.conc}</td>
+        <td>
+          <div class="cal-input-rgb">
+            <input type="number" min="0" max="255" value="${pt.rgb[0]}" data-ch="${tbodyId}" data-idx="${i}" data-c="0" aria-label="R"/>
+            <input type="number" min="0" max="255" value="${pt.rgb[1]}" data-ch="${tbodyId}" data-idx="${i}" data-c="1" aria-label="G"/>
+            <input type="number" min="0" max="255" value="${pt.rgb[2]}" data-ch="${tbodyId}" data-idx="${i}" data-c="2" aria-label="B"/>
+          </div>
+        </td>
+        <td>
+          <input type="color" value="${rgbToHex(pt.rgb)}" data-picker="${tbodyId}" data-idx="${i}" style="width:38px;height:26px;padding:1px;border:1px solid var(--line-strong);border-radius:6px;cursor:pointer"/>
+        </td>
+      </tr>`
+      )
+      .join('');
+
+    tbody.querySelectorAll('input[data-picker]').forEach((picker) => {
+      picker.addEventListener('input', () => {
+        const idx = Number(picker.dataset.idx);
+        const rgb = hexToRgbArray(picker.value);
+        const row = tbody.children[idx];
+        const nums = row.querySelectorAll('input[type="number"]');
+        nums[0].value = rgb[0];
+        nums[1].value = rgb[1];
+        nums[2].value = rgb[2];
+      });
+    });
+
+    tbody.querySelectorAll('input[data-ch]').forEach((num) => {
+      num.addEventListener('input', () => {
+        const idx = Number(num.dataset.idx);
+        const row = tbody.children[idx];
+        const nums = row.querySelectorAll('input[type="number"]');
+        const picker = row.querySelector('input[type="color"]');
+        picker.value = rgbToHex([
+          clampByte(Number(nums[0].value)),
+          clampByte(Number(nums[1].value)),
+          clampByte(Number(nums[2].value))
+        ]);
+      });
+    });
+  };
+
+  renderRows('curveATableBody', state.curves.kanalA.points);
+  renderRows('curveBTableBody', state.curves.kanalB.points);
+
+  const sA = buildCurveDeltaESeries(state.curves.kanalA);
+  const sB = buildCurveDeltaESeries(state.curves.kanalB);
+
+  document.getElementById('chartCurveA').innerHTML = renderCalibrationChart(sA, {
+    title: 'ΔE₀₀ vs Indeks Kortisol (BT–TMAH)',
+    xLabel: 'Indeks Kortisol (ng/mL)',
+    accent: '#c82b78',
+    activeValue: state.latestScan?.kanalA?.estimatedValue ?? null
+  });
+  document.getElementById('chartCurveB').innerHTML = renderCalibrationChart(sB, {
+    title: 'ΔE₀₀ vs Konsentrasi NaCl (20–120 mM)',
+    xLabel: 'Konsentrasi NaCl (mM)',
+    accent: '#1f78b4',
+    activeValue: state.latestScan?.kanalB?.estimatedValue ?? null
+  });
+}
+
+// ---------- Tab 3: Validasi Terbatas (PSS-10 & Tensimeter) ----------
+function calcPssScore() {
+  return PSS10_ITEMS.reduce((sum, item, idx) => {
+    const raw = state.pssAnswers[idx] ?? 0;
+    return sum + (item.reverse ? 4 - raw : raw);
+  }, 0);
+}
+
+function updatePssBadge() {
+  const score = calcPssScore();
+  const cat = score >= 27 ? 'Tinggi' : score >= 14 ? 'Sedang' : 'Rendah';
+  const badge = document.getElementById('pssScoreBadge');
+  badge.textContent = `Skor PSS-10: ${score} (${cat})`;
+  badge.className = `status-pill ${score >= 27 ? 'baseline' : ''}`;
+}
+
+function initValidationTab() {
+  const list = document.getElementById('pssQuestionsList');
+  const labels = ['0: Tidak pernah', '1: Hampir tdk', '2: Kadang', '3: Cukup sering', '4: Sangat sering'];
+  list.innerHTML = PSS10_ITEMS.map(
+    (item, idx) => `
+    <div class="pss-item">
+      <p>${item.id}. ${esc(item.text)} ${item.reverse ? '<small style="color:var(--primary)">(skor balik)</small>' : ''}</p>
+      <div class="pss-options">
+        ${labels
+          .map(
+            (lbl, val) => `
+          <label>
+            <input type="radio" name="pss_${idx}" value="${val}" ${val === state.pssAnswers[idx] ? 'checked' : ''} data-pss-idx="${idx}" />
+            <span>${lbl}</span>
+          </label>`
+          )
+          .join('')}
+      </div>
+    </div>`
+  ).join('');
+
+  list.querySelectorAll('input[data-pss-idx]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      state.pssAnswers[Number(radio.dataset.pssIdx)] = Number(radio.value);
+      updatePssBadge();
+    });
+  });
+  updatePssBadge();
+
+  document.getElementById('btnFillFromLatest').addEventListener('click', () => {
+    if (!state.latestScan) {
+      showToast('Lakukan analisis scan terlebih dahulu.');
+      return;
+    }
+    document.getElementById('valKanalA').value = state.latestScan.kanalA.estimatedValue;
+    document.getElementById('valKanalB').value = state.latestScan.kanalB.estimatedValue;
+    showToast('Nilai Kanal A & B diambil dari hasil scan terakhir.');
+  });
+
+  document.getElementById('validationForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const entry = {
+      id: `VAL-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      volunteer: document.getElementById('valVolunteerId').value.trim(),
+      site: document.getElementById('valSite').value,
+      sys: Number(document.getElementById('valSys').value),
+      dia: Number(document.getElementById('valDia').value),
+      hr: Number(document.getElementById('valHr').value) || null,
+      kanalA: Number(document.getElementById('valKanalA').value),
+      kanalB: Number(document.getElementById('valKanalB').value),
+      pss10: calcPssScore(),
+      comfort: Number(document.getElementById('valComfort').value)
+    };
+    state.validation.unshift(entry);
+    saveJson(STORAGE_KEYS.validation, state.validation);
+    renderValidationOutputs();
+    showToast(`Data validasi ${entry.volunteer} berhasil disimpan.`);
+    document.getElementById('valVolunteerId').value = '';
+  });
+
+  document.getElementById('btnExportValidationCsv').addEventListener('click', () => {
+    if (!state.validation.length) {
+      showToast('Belum ada data validasi untuk diekspor.');
+      return;
+    }
+    const header = 'ID,Waktu,Relawan,Area,KanalA,PSS10,KanalB_mM,Sistolik,Diastolik,Nadi,Kenyamanan\n';
+    const rows = state.validation
+      .map((v) => `${v.id},${v.timestamp},"${v.volunteer}","${v.site}",${v.kanalA},${v.pss10},${v.kanalB},${v.sys},${v.dia},${v.hr ?? ''},${v.comfort}`)
+      .join('\n');
+    downloadBlob(header + rows, 'CORTIS-PRESS-validasi-relawan.csv', 'text/csv');
+  });
+
+  renderValidationOutputs();
+}
+
+function renderValidationOutputs() {
+  document.getElementById('scatterPssChart').innerHTML = renderScatterChart(
+    state.validation.map((v) => ({ x: v.pss10, y: v.kanalA, label: v.volunteer })),
+    { title: 'Korelasi Kanal A (Kortisol) vs Skor PSS-10', xLabel: 'Skor PSS-10 (0–40)', yLabel: 'Indeks Kanal A', accent: '#c82b78' }
+  );
+  document.getElementById('scatterBpChart').innerHTML = renderScatterChart(
+    state.validation.map((v) => ({ x: v.sys, y: v.kanalB, label: v.volunteer })),
+    { title: 'Korelasi Kanal B (Na⁺/Cl⁻) vs Tekanan Darah Sistolik', xLabel: 'Sistolik (mmHg)', yLabel: 'Kanal B (mM NaCl)', accent: '#1f78b4' }
+  );
+
+  const tbody = document.getElementById('validationTableBody');
+  if (!state.validation.length) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--ink-muted);padding:18px">Belum ada data relawan.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = state.validation
+    .map(
+      (v, idx) => `
+    <tr>
+      <td><strong>${esc(v.volunteer)}</strong><br/><small style="color:var(--ink-soft)">${esc(v.site)}</small></td>
+      <td style="font-family:var(--font-mono)">${v.kanalA}</td>
+      <td style="font-family:var(--font-mono)">${v.pss10}</td>
+      <td style="font-family:var(--font-mono)">${v.kanalB} mM</td>
+      <td style="font-family:var(--font-mono)">${v.sys}/${v.dia}</td>
+      <td>${v.comfort}/5</td>
+      <td><button class="btn btn-sm btn-danger" data-del-val="${idx}">Hapus</button></td>
+    </tr>`
+    )
+    .join('');
+
+  tbody.querySelectorAll('[data-del-val]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.validation.splice(Number(btn.dataset.delVal), 1);
+      saveJson(STORAGE_KEYS.validation, state.validation);
+      renderValidationOutputs();
+    });
+  });
+}
+
+// ---------- Tab 4: Riwayat ----------
+function initHistoryTab() {
+  document.getElementById('historyFilter').addEventListener('change', renderHistoryTab);
+  document.getElementById('btnClearHistory').addEventListener('click', () => {
+    if (!state.history.length) return;
+    if (!confirm('Hapus semua riwayat pemindaian tersimpan?')) return;
+    state.history = [];
+    saveJson(STORAGE_KEYS.history, state.history);
+    renderHistoryTab();
+    showToast('Riwayat pemindaian dikosongkan.');
+  });
+
+  document.getElementById('btnExportHistoryCsv').addEventListener('click', () => {
+    if (!state.history.length) {
+      showToast('Belum ada riwayat untuk diekspor.');
+      return;
+    }
+    const header = 'ID,Waktu,Menit,KanalA_Indeks,KanalA_Level,KanalA_Hex,KanalB_mM,KanalB_Level,KanalB_Hex,Kategori,DeltaE_Sebelum,DeltaE_Sesudah,Keyakinan\n';
+    const rows = state.history
+      .map(
+        (s) =>
+          `${s.id},${s.timestamp},${s.reactionMinute},${s.kanalA.estimatedValue},${s.kanalA.level},${s.kanalA.hex},${s.kanalB.estimatedValue},${s.kanalB.level},${s.kanalB.hex},"${s.riskMatrix.title}",${s.calibration.meanDeltaEBefore},${s.calibration.meanDeltaEAfter},${s.confidence}`
+      )
+      .join('\n');
+    downloadBlob(header + rows, 'CORTIS-PRESS-riwayat-scan.csv', 'text/csv');
+  });
+
+  document.getElementById('btnExportHistoryJson').addEventListener('click', () => {
+    if (!state.history.length) {
+      showToast('Belum ada riwayat untuk diekspor.');
+      return;
+    }
+    downloadBlob(JSON.stringify(state.history, null, 2), 'CORTIS-PRESS-riwayat-scan.json', 'application/json');
+  });
+
+  renderHistoryTab();
+}
+
+function renderHistoryTab() {
+  const filter = document.getElementById('historyFilter').value;
+  const items = filter === 'all' ? state.history : state.history.filter((s) => s.riskMatrix.code === filter);
+
+  document.getElementById('historyTrendChart').innerHTML = renderHistoryTrendChart(items);
+
+  const tbody = document.getElementById('historyTableBody');
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--ink-muted);padding:24px">Belum ada riwayat tersimpan. Lakukan scan di tab <strong>Scan AI</strong> lalu klik <strong>Simpan Riwayat</strong>.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = items
+    .map(
+      (s) => `
+    <tr>
+      <td>${s.thumbnail ? `<img src="${s.thumbnail}" class="history-thumb" alt="Thumbnail patch"/>` : '-'}</td>
+      <td style="font-size:0.76rem;white-space:nowrap">${new Date(s.timestamp).toLocaleString('id-ID')}<br/><small style="color:var(--ink-soft)">Menit ke-${s.reactionMinute}</small></td>
+      <td style="font-family:var(--font-mono)">
+        <span class="swatch" style="width:12px;height:12px;display:inline-block;vertical-align:middle;background:${s.kanalA.hex}"></span>
+        ${s.kanalA.estimatedValue} (${s.kanalA.level})
+      </td>
+      <td style="font-family:var(--font-mono)">
+        <span class="swatch" style="width:12px;height:12px;display:inline-block;vertical-align:middle;background:${s.kanalB.hex}"></span>
+        ${s.kanalB.estimatedValue} mM (${s.kanalB.level})
+      </td>
+      <td><span class="level-tag ${s.riskMatrix.tone === 'safe' ? 'safe' : s.riskMatrix.tone === 'danger' ? 'danger' : 'warn'}">${esc(s.riskMatrix.title)}</span></td>
+      <td style="font-family:var(--font-mono)">${s.calibration.meanDeltaEBefore} → <strong>${s.calibration.meanDeltaEAfter}</strong></td>
+      <td style="font-family:var(--font-mono)">${s.confidence}%</td>
+      <td><button class="btn btn-sm btn-danger" data-del-scan="${s.id}">Hapus</button></td>
+    </tr>`
+    )
+    .join('');
+
+  tbody.querySelectorAll('[data-del-scan]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.history = state.history.filter((x) => x.id !== btn.dataset.delScan);
+      saveJson(STORAGE_KEYS.history, state.history);
+      renderHistoryTab();
+    });
+  });
+}
+
+// ---------- Tab 5: Info PKM ----------
+function initInfoTab() {
+  document.getElementById('epidemiologyGrid').innerHTML = EPIDEMIOLOGY_STATS.map(
+    (s) => `
+    <div class="stat-tile ${s.tone}">
+      <div class="stat-value">${esc(s.value)}</div>
+      <div class="stat-label">${esc(s.label)}</div>
+      <div class="stat-sub">${esc(s.sub)}</div>
+      <div class="stat-src">${esc(s.source)}</div>
+    </div>`
+  ).join('');
+
+  const renderLayers = () => {
+    const stackOrder = [...FIVE_LAYERS].reverse(); // L5 di atas → L1 di bawah (seperti exploded diagram)
+    document.getElementById('layerStack').innerHTML = stackOrder
+      .map(
+        (l) => `
+      <button class="layer-plate ${l.id === state.activeLayerId ? 'active' : ''}" data-layer="${l.id}">
+        <span><span class="layer-swatch" style="background:${l.color}"></span>${esc(l.name)}</span>
+        <span class="badge-id">${l.id}</span>
+      </button>`
+      )
+      .join('');
+
+    const active = FIVE_LAYERS.find((l) => l.id === state.activeLayerId) || FIVE_LAYERS[0];
+    document.getElementById('layerDetail').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+        <h3 style="margin:0;font-size:1.05rem">${active.id}: ${esc(active.name)}</h3>
+        <span class="status-pill">${esc(active.spec)}</span>
+      </div>
+      <p style="margin:0 0 8px;font-size:0.84rem"><strong>Bahan:</strong> ${esc(active.material)}</p>
+      <p style="margin:0;font-size:0.84rem;color:var(--ink-muted)"><strong>Fungsi / Modifikasi Saluran Ganda:</strong> ${esc(active.function)}</p>
+    `;
+
+    document.querySelectorAll('.layer-plate[data-layer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeLayerId = btn.dataset.layer;
+        renderLayers();
+      });
+    });
+  };
+  renderLayers();
+
+  document.getElementById('workflowGrid').innerHTML = WORKFLOW_STEPS.map(
+    (w) => `
+    <div class="step-card">
+      <div class="step-num">${w.step}</div>
+      <div style="font-weight:700;font-size:0.9rem">${esc(w.title)}</div>
+      <div style="font-family:var(--font-mono);font-size:0.7rem;color:var(--primary);margin:2px 0 6px">${esc(w.layers)}</div>
+      <div style="font-size:0.79rem;color:var(--ink-muted)">${esc(w.detail)}</div>
+    </div>`
+  ).join('');
+
+  document.getElementById('matrixTableBody').innerHTML = Object.values(DUAL_RISK_MATRIX)
+    .map(
+      (m) => `
+    <tr>
+      <td><strong>${m.kanalA}</strong></td>
+      <td><strong>${m.kanalB}</strong></td>
+      <td><strong style="color:var(--${m.tone === 'safe' ? 'safe' : m.tone === 'danger' ? 'danger' : 'warn'})">${esc(m.title)}.</strong> ${esc(m.summary)}</td>
+    </tr>`
+    )
+    .join('');
+
+  document.getElementById('comparisonTableBody').innerHTML = COMPARISON_TABLE.map(
+    (row) => `
+    <tr>
+      <td><strong>${esc(row.parameter)}</strong></td>
+      <td>${esc(row.lab)}</td>
+      <td>${esc(row.tensi)}</td>
+      <td>${esc(row.elektrolit)}</td>
+      <td class="highlight-col">${esc(row.cortis)}</td>
+    </tr>`
+  ).join('');
+
+  document.getElementById('referencesList').innerHTML = REFERENCES.map(
+    (r) => `<li><strong>${esc(r.cite)}</strong> — ${esc(r.detail)}</li>`
+  ).join('');
+}
+
+// ---------- Service Worker (Offline PWA) ----------
+function registerSW() {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+// ---------- Boot ----------
+document.addEventListener('DOMContentLoaded', () => {
+  initTabs();
+  initScanner();
+  initAiChat();
+  initLabTab();
+  initValidationTab();
+  initHistoryTab();
+  initInfoTab();
+  registerSW();
+});
