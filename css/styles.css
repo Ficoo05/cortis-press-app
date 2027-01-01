@@ -944,6 +944,17 @@ body {
 .risk-title { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: -0.015em; }
 .risk-desc { margin: 4px 0 0; font-size: 0.82rem; color: var(--ink); opacity: 0.88; }
 
+.pct-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.pct-card { border-radius: 14px; padding: 12px; }
+.pct-card.a { background: #fdecf4; border: 1px solid rgba(216, 44, 125, 0.25); color: #b51f65; }
+.pct-card.b { background: #e5f1ff; border: 1px solid rgba(0, 122, 255, 0.25); color: #005ecb; }
+.pct-head { display: flex; justify-content: space-between; font-size: 0.7rem; font-weight: 700; gap: 6px; }
+.pct-num { font-family: var(--font-mono); font-size: 1.55rem; font-weight: 800; margin: 4px 0 6px; line-height: 1; }
+.pct-track { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.85); overflow: hidden; }
+.pct-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+.pct-card.a .pct-fill { background: #d82c7d; }
+.pct-card.b .pct-fill { background: #007aff; }
+
 .channel-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
 .ch-card { border-radius: 14px; padding: 12px; background: var(--surface-alt); border-top: 3px solid var(--primary); }
 .ch-card.a { border-top-color: var(--kanal-a); }

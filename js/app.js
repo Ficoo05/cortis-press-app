@@ -464,6 +464,20 @@ function renderScanResult(r) {
       <p class="risk-desc">${esc(r.riskMatrix.summary)}</p>
     </div>
 
+    <div class="pct-grid">
+      <div class="pct-card a">
+        <div class="pct-head"><span>Indeks Risiko Burnout</span><span>${r.kanalA.level}</span></div>
+        <div class="pct-num">${Math.max(0, Math.min(100, Math.round(r.kanalA.estimatedValue)))}%</div>
+        <div class="pct-track"><div class="pct-fill" style="width:${Math.max(0, Math.min(100, Math.round(r.kanalA.estimatedValue)))}%"></div></div>
+      </div>
+      <div class="pct-card b">
+        <div class="pct-head"><span>Indeks Risiko Hipertensi</span><span>${r.kanalB.level}</span></div>
+        <div class="pct-num">${Math.max(0, Math.min(100, Math.round(((r.kanalB.estimatedValue - 20) / 100) * 100)))}%</div>
+        <div class="pct-track"><div class="pct-fill" style="width:${Math.max(0, Math.min(100, Math.round(((r.kanalB.estimatedValue - 20) / 100) * 100)))}%"></div></div>
+      </div>
+    </div>
+    <p style="font-size:0.7rem;color:var(--ink-soft);margin:-6px 0 10px">Indeks relatif skrining kolorimetri (0–100%), bukan probabilitas diagnosis klinis.</p>
+
     <div class="channel-cards">
       ${renderChannelCard(r.kanalA, 'a', 'Kanal A • Kortisol')}
       ${renderChannelCard(r.kanalB, 'b', 'Kanal B • Na⁺/Cl⁻ & pH')}
