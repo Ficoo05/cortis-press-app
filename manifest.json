@@ -1,0 +1,17 @@
+{
+  "name": "CORTIS-PRESS Colorimetric AI Scanner",
+  "short_name": "CORTIS-PRESS",
+  "description": "Aplikasi pembaca kolorimetri RGB/HSV/CIELAB berbasis kartu referensi warna untuk skrining dini burnout dan risiko hipertensi (PKM-KC).",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f7f6",
+  "theme_color": "#0d6b66",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230d6b66'/%3E%3Cpath d='M96 150V98M96 98L56 58M96 98L136 58' stroke='%23ffffff' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='56' cy='58' r='16' fill='%23d83882' stroke='%23ffffff' stroke-width='6'/%3E%3Ccircle cx='136' cy='58' r='16' fill='%232e86c1' stroke='%23ffffff' stroke-width='6'/%3E%3Ccircle cx='96' cy='150' r='10' fill='%23e5c935'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}
