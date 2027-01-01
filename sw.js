@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cortis-press-v2';
+const CACHE_NAME = 'cortis-press-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -9,7 +9,10 @@ const ASSETS = [
   './js/charts.js',
   './js/refcard.js',
   './js/scanner.js',
-  './js/app.js'
+  './js/app.js',
+  './assets/images/hero-patch.jpg',
+  './assets/images/layers-exploded.jpg',
+  './assets/images/scan-guide.jpg'
 ];
 
 self.addEventListener('install', (event) => {
