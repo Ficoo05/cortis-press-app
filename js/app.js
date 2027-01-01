@@ -255,6 +255,32 @@ function initScanner() {
     showToast('Mengunduh Kartu Referensi Warna 300 DPI...');
   });
 
+  // ---------- Zoom Kontrol (1.0x - 2.5x) & Mode Klip Cahaya Mini ----------
+  const zoomSlider = document.getElementById('zoomSlider');
+  const zoomLabel = document.getElementById('zoomValueLabel');
+  const zoomPills = document.querySelectorAll('.zoom-pill[data-zoom]');
+  const applyZoomUi = async (val) => {
+    const z = await scanner.setZoom(val);
+    zoomSlider.value = String(z);
+    zoomLabel.textContent = `${z.toFixed(1)}×`;
+    zoomPills.forEach((p) => p.classList.toggle('active', Math.abs(Number(p.dataset.zoom) - z) < 0.12));
+  };
+  zoomSlider.addEventListener('input', () => applyZoomUi(zoomSlider.value));
+  zoomPills.forEach((pill) => {
+    pill.addEventListener('click', () => applyZoomUi(pill.dataset.zoom));
+  });
+
+  const btnClip = document.getElementById('btnClipMode');
+  btnClip.addEventListener('click', () => {
+    const next = !scanner.clipMode;
+    scanner.setClipMode(next);
+    btnClip.classList.toggle('active', next);
+    btnClip.textContent = next ? 'Mode Klip Cahaya: ON' : 'Mode Klip Cahaya: OFF';
+    zoomSlider.value = String(scanner.zoom);
+    zoomLabel.textContent = `${scanner.zoom.toFixed(1)}×`;
+    showToast(next ? 'Mode Klip Cahaya aktif (LED CRI>90 • jarak tetap).' : 'Mode Klip Cahaya dimatikan.');
+  });
+
   // Jalankan analisis pertama secara otomatis untuk langsung menunjukkan akurasi CCM
   runAnalysis(false);
 }
@@ -979,10 +1005,186 @@ function registerSW() {
   }
 }
 
+// ---------- Verifikasi Hybrid: Patch + Detak Jantung (BPM / PPG Jari) ----------
+function initHybridModule() {
+  const btnPpg = document.getElementById('btnPpgMeasure');
+  const btnCheck = document.getElementById('btnRunHybridCheck');
+  const bpmInput = document.getElementById('hybridBpmInput');
+  const sysInput = document.getElementById('hybridSysInput');
+  const actSelect = document.getElementById('hybridActivitySelect');
+  const badge = document.getElementById('hybridHrBadge');
+  const box = document.getElementById('hybridResultBox');
+  const waveWrap = document.getElementById('ppgWaveWrap');
+  const waveCanvas = document.getElementById('ppgCanvas');
+  const ppgText = document.getElementById('ppgStatusText');
+
+  const evaluateHybrid = () => {
+    const bpm = Number(bpmInput.value);
+    const sys = Number(sysInput.value) || null;
+    const act = actSelect.value;
+    const scan = state.latestScan;
+
+    if (!bpm || bpm < 40 || bpm > 200) {
+      showToast('Masukkan BPM valid (40–200) atau ukur dengan PPG Jari.');
+      return;
+    }
+
+    const hrHigh = bpm >= 95;
+    const hrLowRest = bpm <= 85;
+    badge.textContent = `${bpm} BPM${sys ? ` • ${sys} mmHg` : ''}`;
+    badge.className = `status-pill ${hrHigh ? 'baseline' : ''}`;
+
+    if (!scan) {
+      box.innerHTML = `<p style="margin:0"><strong>${bpm} BPM tercatat.</strong> Lakukan pemindaian patch terlebih dahulu agar bisa diverifikasi silang dengan kortisol &amp; Na⁺/Cl⁻.</p>`;
+      return;
+    }
+
+    const aHigh = scan.kanalA.isHighMatrix;
+    const bHigh = scan.kanalB.isHighMatrix;
+    const notes = [];
+
+    if (hrHigh && !aHigh && (act === 'caffeine' || act === 'exercise')) {
+      notes.push(`<strong>Kemungkinan False Positive Smartwatch Terdeteksi:</strong> Detak jantung tinggi (${bpm} BPM), namun kortisol keringat <strong>normal</strong>. Pemicu kemungkinan besar ${act === 'caffeine' ? 'kafein (data SKI 2023: 91,3% konsumsi kafein)' : 'aktivitas fisik'}, bukan burnout kronis. Istirahat 5–10 menit lalu ukur ulang.`);
+    } else if (hrHigh && aHigh) {
+      notes.push(`<strong>Sinyal Stres Selaras (Biokimia + Fisiologis):</strong> Kortisol keringat (Kanal A) tinggi <em>sekaligus</em> detak jantung meningkat (${bpm} BPM) — mendukung indikasi aktivasi aksis HPA / stres akut.`);
+    } else if (hrLowRest && aHigh) {
+      notes.push(`<strong>Stres Kronis Tersembunyi:</strong> Detak nadi saat ini tenang (${bpm} BPM), tetapi Kanal A (kortisol) tinggi. Pantau dengan kuesioner <strong>PSS-10</strong> di tab Validasi.`);
+    } else {
+      notes.push(`<strong>Kondisi Nadi &amp; Kortisol Stabil:</strong> Detak jantung (${bpm} BPM) dan Kanal A berada dalam rentang normal.`);
+    }
+
+    if (sys !== null) {
+      if (bHigh && sys >= 130) {
+        notes.push(`<strong>Konfirmasi Risiko Hipertensi:</strong> Kanal B (Na⁺/Cl⁻ &amp; pH) tinggi selaras dengan sistolik <strong>${sys} mmHg</strong>. Kurangi garam &amp; pertimbangkan pemeriksaan klinis.`);
+      } else if (bHigh && sys < 125) {
+        notes.push(`<strong>Peringatan Dini Natrium:</strong> Tensi masih baik (${sys} mmHg), namun beban Na⁺/Cl⁻ di keringat tinggi — perhatikan hidrasi &amp; batasi makanan asin.`);
+      } else if (!bHigh && sys >= 135) {
+        notes.push(`<strong>Perlu Pemantauan Tensi:</strong> Kanal B normal, tetapi sistolik <strong>${sys} mmHg</strong> cukup tinggi — ulangi pengukuran tensimeter setelah istirahat.`);
+      }
+    }
+
+    box.innerHTML = `<p style="margin:0">${notes.join('<br/><br/>')}</p><p style="margin:8px 0 0;font-size:0.72rem;color:var(--ink-soft)"><em>Catatan: Verifikasi hybrid ini bersifat skrining pendamping non-klinis, bukan diagnosis medis tunggal.</em></p>`;
+  };
+
+  btnCheck.addEventListener('click', evaluateHybrid);
+
+  // Pengukuran PPG Jari Sederhana via Kamera Belakang + Senter (10 detik)
+  btnPpg.addEventListener('click', async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      showToast('Browser tidak mendukung kamera PPG. Masukkan BPM dari smartwatch.');
+      return;
+    }
+    let stream;
+    try {
+      waveWrap.style.display = 'block';
+      ppgText.textContent = 'Mengaktifkan kamera PPG... tempelkan jari di lensa & senter selama 10 detik.';
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 160 }, height: { ideal: 120 } },
+        audio: false
+      });
+      const track = stream.getVideoTracks()[0];
+      const caps = track?.getCapabilities?.();
+      if (caps?.torch) {
+        await track.applyConstraints({ advanced: [{ torch: true }] }).catch(() => {});
+      }
+
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.playsInline = true;
+      video.muted = true;
+      await video.play();
+
+      const tmp = document.createElement('canvas');
+      tmp.width = 40;
+      tmp.height = 30;
+      const tctx = tmp.getContext('2d', { willReadFrequently: true });
+      const wctx = waveCanvas.getContext('2d');
+
+      const signal = [];
+      const times = [];
+      const start = performance.now();
+      const durationMs = 10000;
+
+      await new Promise((resolve) => {
+        const step = () => {
+          const now = performance.now();
+          const elapsed = now - start;
+          tctx.drawImage(video, 0, 0, 40, 30);
+          const data = tctx.getImageData(0, 0, 40, 30).data;
+          let rSum = 0;
+          for (let i = 0; i < data.length; i += 4) rSum += data[i];
+          const rMean = rSum / (data.length / 4);
+          signal.push(rMean);
+          times.push(elapsed / 1000);
+
+          // Gambar gelombang PPG real-time
+          wctx.fillStyle = '#0f1720';
+          wctx.fillRect(0, 0, waveCanvas.width, waveCanvas.height);
+          const recent = signal.slice(-120);
+          if (recent.length > 2) {
+            const min = Math.min(...recent);
+            const max = Math.max(...recent);
+            const span = Math.max(0.5, max - min);
+            wctx.strokeStyle = '#ff5c8a';
+            wctx.lineWidth = 2;
+            wctx.beginPath();
+            recent.forEach((v, idx) => {
+              const x = (idx / (recent.length - 1)) * waveCanvas.width;
+              const y = waveCanvas.height - 10 - ((v - min) / span) * (waveCanvas.height - 20);
+              if (idx === 0) wctx.moveTo(x, y);
+              else wctx.lineTo(x, y);
+            });
+            wctx.stroke();
+          }
+
+          ppgText.textContent = `Mengukur PPG... ${Math.min(10, Math.floor(elapsed / 1000) + 1)}/10 dtk (tahan jari diam)`;
+          if (elapsed < durationMs) requestAnimationFrame(step);
+          else resolve();
+        };
+        requestAnimationFrame(step);
+      });
+
+      // Deteksi puncak sederhana (buang 2 detik awal untuk stabilisasi)
+      const smooth = signal.map((_, i, arr) => {
+        const a = Math.max(0, i - 2), b = Math.min(arr.length - 1, i + 2);
+        let s = 0;
+        for (let k = a; k <= b; k++) s += arr[k];
+        return s / (b - a + 1);
+      });
+      const peaks = [];
+      let lastPeakT = -1;
+      for (let i = 2; i < smooth.length - 2; i++) {
+        if (times[i] < 1.8) continue;
+        if (smooth[i] > smooth[i - 1] && smooth[i] > smooth[i + 1] && times[i] - lastPeakT >= 0.42) {
+          peaks.push(times[i]);
+          lastPeakT = times[i];
+        }
+      }
+
+      if (peaks.length >= 4) {
+        const intervals = [];
+        for (let i = 1; i < peaks.length; i++) intervals.push(peaks[i] - peaks[i - 1]);
+        const avgSec = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+        const estBpm = Math.round(Math.max(45, Math.min(185, 60 / avgSec)));
+        bpmInput.value = String(estBpm);
+        ppgText.textContent = `Estimasi PPG selesai: ~${estBpm} BPM (pendamping non-klinis).`;
+        evaluateHybrid();
+      } else {
+        ppgText.textContent = 'Sinyal PPG belum terbaca jelas (pastikan jari menutup lensa & senter penuh). Silakan input BPM manual dari smartwatch.';
+      }
+    } catch (err) {
+      ppgText.textContent = `Kamera PPG tidak tersedia: ${err.message}. Silakan input BPM manual.`;
+    } finally {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    }
+  });
+}
+
 // ---------- Boot ----------
 document.addEventListener('DOMContentLoaded', () => {
   initTabs();
   initScanner();
+  initHybridModule();
   initAiChat();
   initLabTab();
   initValidationTab();

@@ -60,6 +60,8 @@ export class PatchScanner {
 
     this.demoScenario = DEMO_SCENARIOS[3]; // Default menarik: Risiko Ganda untuk demo AI
     this.lightingPreset = LIGHTING_SIMULATION_PRESETS[1]; // Default LED Hangat untuk pamer akurasi CCM!
+    this.zoom = 1.0; // 1.0x - 2.5x (optical hardware zoom if supported, else center-crop preview)
+    this.clipMode = false; // Mode Klip Cahaya Mini (Opsi A: jarak & LED tetap)
 
     // Koordinat ROI dalam ruang [0..LOGICAL_W, 0..LOGICAL_H]
     this.rois = this.defaultRois();
@@ -86,6 +88,72 @@ export class PatchScanner {
     this.onChange();
   }
 
+  _scaleRoisAroundCenter(factor) {
+    const cx = LOGICAL_W / 2;
+    const cy = LOGICAL_H / 2;
+    const base = this.defaultRois();
+    this.rois.kanalA = {
+      x: cx + (base.kanalA.x - cx) * factor,
+      y: cy + (base.kanalA.y - cy) * factor,
+      r: base.kanalA.r * factor
+    };
+    this.rois.kanalB = {
+      x: cx + (base.kanalB.x - cx) * factor,
+      y: cy + (base.kanalB.y - cy) * factor,
+      r: base.kanalB.r * factor
+    };
+    this.rois.card = {
+      x: cx + (base.card.x - cx) * factor,
+      y: cy + (base.card.y - cy) * factor,
+      w: base.card.w * factor,
+      h: base.card.h * factor
+    };
+  }
+
+  async setZoom(value) {
+    const z = Math.max(1.0, Math.min(2.5, Number(value) || 1.0));
+    this.zoom = z;
+    // Gunakan optical/hardware zoom bila didukung oleh kamera HP
+    if (this.mode === 'camera' && this.stream) {
+      const track = this.stream.getVideoTracks()[0];
+      const caps = track?.getCapabilities?.();
+      if (caps?.zoom) {
+        const clamped = Math.max(caps.zoom.min, Math.min(caps.zoom.max, z));
+        try {
+          await track.applyConstraints({ advanced: [{ zoom: clamped }] });
+          this._hwZoomActive = true;
+          this._scaleRoisAroundCenter(z);
+          this.draw();
+          return z;
+        } catch {
+          this._hwZoomActive = false;
+        }
+      }
+    }
+    this._hwZoomActive = false;
+    this._scaleRoisAroundCenter(z);
+    if (this.mode === 'demo') this.renderDemo();
+    else this.draw();
+    this.onChange();
+    return z;
+  }
+
+  setClipMode(enabled) {
+    this.clipMode = !!enabled;
+    if (this.clipMode) {
+      // Pada Klip Cahaya Mini (Opsi A), jarak & cahaya LED putih netral sudah terkunci!
+      this.lightingPreset = LIGHTING_SIMULATION_PRESETS[0]; // D65 Netral
+      this.zoom = 1.25;
+      this._scaleRoisAroundCenter(1.25);
+    } else {
+      this.zoom = 1.0;
+      this.rois = this.defaultRois();
+    }
+    if (this.mode === 'demo') this.renderDemo();
+    this.draw();
+    this.onChange();
+  }
+
   // ---------- Simulasi Patch Realistis di Kulit Lengan ----------
   setDemo(scenarioId, lightingId) {
     if (scenarioId) {
@@ -99,6 +167,7 @@ export class PatchScanner {
     this.stopCamera();
     this.mode = 'demo';
     this.rois = this.defaultRois();
+    if (this.zoom > 1.01) this._scaleRoisAroundCenter(this.zoom);
     this.renderDemo();
     this.onChange();
   }
@@ -117,6 +186,39 @@ export class PatchScanner {
     const W = LOGICAL_W;
     const H = LOGICAL_H;
 
+    // 1. Apply subtle center-crop zoom so ROI matches real magnified patch pixels
+    if (this.zoom > 1.01 && !this._hwZoomActive) {
+      const cw = W / this.zoom;
+      const ch = H / this.zoom;
+      const cx = (W - cw) / 2;
+      const cy = (H - ch) / 2;
+      ctx.save();
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(this.zoom, this.zoom);
+      ctx.translate(-W / 2, -H / 2);
+      this._drawDemoScene(ctx, W, H);
+      ctx.restore();
+    } else {
+      this._drawDemoScene(ctx, W, H);
+    }
+
+    // Badge info cahaya/klip di luar ROI
+    ctx.fillStyle = this.clipMode ? 'rgba(12, 157, 97, 0.85)' : 'rgba(16, 30, 30, 0.62)';
+    this._roundRect(ctx, 14, 12, this.clipMode ? 248 : 226, 24, 6);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.font = '600 10.5px monospace';
+    ctx.fillText(
+      this.clipMode ? 'KLIP CAHAYA MINI: LED CRI>90 (1.25×)' : `SIMULASI: ${this.lightingPreset.label}`,
+      24,
+      28
+    );
+
+    this.draw();
+  }
+
+  _drawDemoScene(ctx, W, H) {
     // 1. Latar lengan bawah lembut (skin tone terpengaruh bias cahaya)
     const skinBase = this._applyLighting([206, 166, 136]);
     const skinEdge = this._applyLighting([176, 134, 108]);
@@ -486,8 +588,9 @@ export class PatchScanner {
     if (!this.videoEl || this.videoEl.readyState < 2) return;
     const vw = this.videoEl.videoWidth;
     const vh = this.videoEl.videoHeight;
-    // Cover crop centered
-    const scale = Math.max(LOGICAL_W / vw, LOGICAL_H / vh);
+    // Cover crop centered + software zoom fallback when hardware zoom unavailable
+    const z = this._hwZoomActive ? 1.0 : this.zoom;
+    const scale = Math.max(LOGICAL_W / vw, LOGICAL_H / vh) * z;
     const sw = LOGICAL_W / scale;
     const sh = LOGICAL_H / scale;
     const sx = (vw - sw) / 2;

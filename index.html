@@ -151,11 +151,28 @@
               </div>
             </div>
 
-            <!-- Badge Mode Ringkas di Bawah Viewfinder -->
+            <!-- Badge Mode Ringkas + Zoom Pills (1x / 1.5x / 2x) di Bawah Viewfinder -->
             <div class="cam-overlay-bottom">
               <span class="cam-mode-chip" id="scanModeBadge">Simulasi Cahaya</span>
-              <span class="cam-tip-chip">Miringkan HP 10–15° hindari silau</span>
+              <div class="cam-zoom-pills" role="group" aria-label="Zoom Kamera">
+                <button type="button" class="zoom-pill active" data-zoom="1">1×</button>
+                <button type="button" class="zoom-pill" data-zoom="1.5">1.5×</button>
+                <button type="button" class="zoom-pill" data-zoom="2">2×</button>
+              </div>
+              <span class="cam-tip-chip">Jarak 12–18 cm</span>
             </div>
+          </div>
+
+          <!-- Slider Zoom Halus + Mode Klip Cahaya Mini (Opsi A PKM) -->
+          <div class="cam-subbar">
+            <label class="zoom-slider-wrap">
+              <span>Zoom</span>
+              <input type="range" id="zoomSlider" min="1" max="2.5" step="0.05" value="1" />
+              <strong id="zoomValueLabel">1.0×</strong>
+            </label>
+            <button type="button" class="clip-toggle-btn" id="btnClipMode" title="Aktifkan jika memakai corong/klip cahaya LED CRI>90">
+              Mode Klip Cahaya: OFF
+            </button>
           </div>
 
           <!-- Dock Shutter ala iOS Camera -->
@@ -233,6 +250,47 @@
       </div>
 
       <div class="grid-2 mt-16">
+        <!-- Verifikasi Hybrid: Patch + Detak Jantung (Opsi B — tanpa menambah e-waste di patch!) -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Verifikasi Hybrid: Detak Jantung &amp; Tensi</h3>
+              <p class="card-subtitle">Gabungkan biomarker keringat + HR (smartwatch / PPG jari) agar tidak terkecoh kafein atau habis lari.</p>
+            </div>
+            <span class="status-pill" id="hybridHrBadge">Belum diisi</span>
+          </div>
+          <div class="grid-3 mb-12">
+            <div class="field">
+              <label for="hybridBpmInput">Detak Nadi (BPM)</label>
+              <input type="number" id="hybridBpmInput" min="40" max="200" placeholder="mis. 78" />
+            </div>
+            <div class="field">
+              <label for="hybridSysInput">Sistolik (opsional)</label>
+              <input type="number" id="hybridSysInput" min="70" max="240" placeholder="120" />
+            </div>
+            <div class="field">
+              <label for="hybridActivitySelect">Kondisi Sebelum Uji</label>
+              <select id="hybridActivitySelect">
+                <option value="rest">Istirahat tenang</option>
+                <option value="caffeine">Baru minum kafein</option>
+                <option value="exercise">Habis aktivitas fisik</option>
+                <option value="work">Kerja / belajar padat</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row mb-12">
+            <button type="button" class="btn btn-sm btn-soft" id="btnPpgMeasure">Ukur PPG Jari (10 dtk)</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnRunHybridCheck">Cek Silang Hybrid</button>
+          </div>
+          <div id="ppgWaveWrap" style="display:none" class="mb-12">
+            <canvas id="ppgCanvas" width="380" height="72" style="width:100%;height:72px;border-radius:10px;background:#0f1720"></canvas>
+            <div style="font-size:0.74rem;color:var(--ink-muted);margin-top:4px" id="ppgStatusText">Tempelkan ujung jari lembut pada kamera belakang &amp; lampu senter...</div>
+          </div>
+          <div id="hybridResultBox" class="ai-box" style="margin:0">
+            <p style="margin:0">Isi BPM dari smartwatch/tensimeter atau ukur lewat PPG jari untuk memverifikasi apakah indikasi stres berasal dari <strong>kortisol kronis</strong> atau pemicu sesaat (kafein/aktivitas).</p>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <div>
@@ -243,22 +301,22 @@
           </div>
           <div id="calibrationDiagnostics"></div>
         </div>
+      </div>
 
-        <div class="card">
-          <h3 class="card-title mb-12">Asisten AI CORTIS-PRESS</h3>
-          <div class="chat-box">
-            <div class="chat-chips">
-              <button class="chip-btn" data-prompt="Jelaskan hasil scan sekarang">Hasil scan</button>
-              <button class="chip-btn" data-prompt="Bagaimana AI menjaga akurasi warna?">Akurasi ΔE₀₀</button>
-              <button class="chip-btn" data-prompt="Jelaskan kimia Kanal A kortisol BT-TMAH">Kanal A</button>
-              <button class="chip-btn" data-prompt="Jelaskan Kanal B Na+/Cl- dan pH">Kanal B</button>
-            </div>
-            <div class="chat-messages" id="aiChatMessages"></div>
-            <form class="chat-input-row" id="aiChatForm">
-              <input type="text" id="aiChatInput" placeholder="Tanyakan tentang hasil scan atau PKM..." autocomplete="off" />
-              <button type="submit" class="btn btn-primary btn-sm">Kirim</button>
-            </form>
+      <div class="card mt-16">
+        <h3 class="card-title mb-12">Asisten AI CORTIS-PRESS</h3>
+        <div class="chat-box">
+          <div class="chat-chips">
+            <button class="chip-btn" data-prompt="Jelaskan hasil scan sekarang">Hasil scan</button>
+            <button class="chip-btn" data-prompt="Bagaimana AI menjaga akurasi warna?">Akurasi ΔE₀₀</button>
+            <button class="chip-btn" data-prompt="Jelaskan kimia Kanal A kortisol BT-TMAH">Kanal A</button>
+            <button class="chip-btn" data-prompt="Jelaskan Kanal B Na+/Cl- dan pH">Kanal B</button>
           </div>
+          <div class="chat-messages" id="aiChatMessages"></div>
+          <form class="chat-input-row" id="aiChatForm">
+            <input type="text" id="aiChatInput" placeholder="Tanyakan tentang hasil scan atau PKM..." autocomplete="off" />
+            <button type="submit" class="btn btn-primary btn-sm">Kirim</button>
+          </form>
         </div>
       </div>
     </section>
@@ -429,6 +487,27 @@
       <div class="card mb-16">
         <h2 class="card-title mb-12">Komparasi Metode (Tabel 1 Proposal)</h2>
         <div class="table-wrap"><table><thead><tr><th>Parameter</th><th>Uji Lab</th><th>Tensimeter</th><th>Sensor Elektrolit</th><th>CORTIS-PRESS</th></tr></thead><tbody id="comparisonTableBody"></tbody></table></div>
+      </div>
+
+      <div class="card mb-16">
+        <h2 class="card-title mb-12">Panduan Klip Cahaya Mini &amp; Roadmap Pengembangan</h2>
+        <div class="grid-3">
+          <div class="step-card">
+            <div class="step-num">A</div>
+            <div style="font-weight:700;font-size:0.9rem">Klip Cahaya Mini (PKM-KC)</div>
+            <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:4px">Corong karton hitam matte / 3D print jarak tetap <strong>12–15 cm</strong> + LED putih CRI &gt; 90 &amp; diffuser. Menghilangkan bayangan &amp; bias lampu ruangan (~Rp 5–15 rb). <strong>Patch tetap 100% bebas baterai &amp; e-waste.</strong></div>
+          </div>
+          <div class="step-card">
+            <div class="step-num">B</div>
+            <div style="font-weight:700;font-size:0.9rem">Hybrid HR / Smartwatch</div>
+            <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:4px">Verifikasi silang <strong>kortisol + Na⁺/Cl⁻</strong> dengan detak nadi (BPM) dari smartwatch / PPG jari &amp; tensimeter digital untuk mencegah salah baca akibat kafein (SKI 2023: 91,3%) atau aktivitas fisik.</div>
+          </div>
+          <div class="step-card">
+            <div class="step-num">C</div>
+            <div style="font-weight:700;font-size:0.9rem">Reusable Spectral Reader (v2.0)</div>
+            <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:4px">Roadmap lanjutan: pembaca klip pakai ulang berbasis sensor warna <code>TCS34725 / AS7341</code> + BLE untuk pembacaan kurva real-time menit ke-0 s.d. ke-15 tanpa kamera HP.</div>
+          </div>
+        </div>
       </div>
 
       <div class="card">

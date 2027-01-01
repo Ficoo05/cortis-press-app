@@ -558,6 +558,89 @@ body {
   border-radius: 999px;
 }
 
+.cam-zoom-pills {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(14, 14, 18, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+
+.zoom-pill {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.zoom-pill.active {
+  background: #ffd60a;
+  color: #111;
+}
+
+.cam-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  background: #141418;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.08);
+  flex-wrap: wrap;
+}
+
+.zoom-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.74rem;
+  font-weight: 600;
+  flex: 1;
+  min-width: 170px;
+}
+
+.zoom-slider-wrap input[type="range"] {
+  flex: 1;
+  accent-color: #ffd60a;
+  cursor: pointer;
+}
+
+.zoom-slider-wrap strong {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: #ffd60a;
+  min-width: 34px;
+  text-align: right;
+}
+
+.clip-toggle-btn {
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.clip-toggle-btn.active {
+  background: rgba(52, 199, 89, 0.25);
+  border-color: #5ee68a;
+  color: #7df2a3;
+}
+
 .cam-shutter-dock {
   display: flex;
   align-items: center;
