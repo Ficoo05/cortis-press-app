@@ -390,5 +390,5 @@ export const LIGHTING_SIMULATION_PRESETS = [
   { id: 'led_warm', label: 'Lampu LED Hangat', gain: [1.18, 1.02, 0.72], offset: [10, 4, -6], desc: 'Bias kuning/hangat seperti ruang kamar/lab' },
   { id: 'fluorescent', label: 'Lampu Fluoresen', gain: [0.88, 1.12, 0.96], offset: [-4, 8, 2], desc: 'Bias kehijauan khas lampu neon kampus' },
   { id: 'sun_cool', label: 'Bayangan / Sinar Dingin', gain: [0.80, 0.94, 1.22], offset: [-8, -2, 12], desc: 'Bias kebiruan akibat langit teduh / shade' },
-  { id: 'dim', label: 'Ruangan Redup', gain: [0.64, 0.64, 0.66], offset: [-4, -4, -2], desc: 'Uji kompensasi pencahayaan rendah' }
+  { id: 'dim', label: 'Ruangan Redup (Tes Anti-Salah)', gain: [0.36, 0.36, 0.38], offset: [-2, -2, 0], desc: 'Uji Low-Light Boost & Quality Gate AI' }
 ];
