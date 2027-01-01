@@ -219,20 +219,19 @@ export function sampleROI(imageData, cx, cy, rx, ry, shape = 'circle') {
     };
   }
 
-  // Sort by luminance for trimmed mean (discard bottom 15% & top 15%)
+  // Sort by luminance for trimmed mean (discard bottom 15% & top 15%) AND compute true channel medians
   pixels.sort((p1, p2) => p1.lum - p2.lum);
   const trim = Math.floor(pixels.length * 0.15);
   const kept = pixels.length > 10 ? pixels.slice(trim, pixels.length - trim) : pixels;
 
-  let sr = 0, sg = 0, sb = 0;
-  for (const p of kept) {
-    sr += p.r;
-    sg += p.g;
-    sb += p.b;
-  }
-  const mr = sr / kept.length;
-  const mg = sg / kept.length;
-  const mb = sb / kept.length;
+  const med = (arr) => {
+    const s = [...arr].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  const mr = med(kept.map((p) => p.r));
+  const mg = med(kept.map((p) => p.g));
+  const mb = med(kept.map((p) => p.b));
 
   let varSum = 0;
   for (const p of kept) {

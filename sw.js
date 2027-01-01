@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cortis-press-v5';
+const CACHE_NAME = 'cortis-press-v6';
 const ASSETS = [
   './',
   './index.html',

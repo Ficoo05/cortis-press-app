@@ -168,6 +168,44 @@ function initScanner() {
   document.getElementById('calModeSelect').addEventListener('change', () => runAnalysis(false));
   document.getElementById('reactionMinuteInput').addEventListener('change', () => runAnalysis(false));
   document.getElementById('lowLightBoostToggle').addEventListener('change', () => runAnalysis(false));
+  document.getElementById('stopFlowChecked').addEventListener('change', () => runAnalysis(false));
+  document.getElementById('ctxHourInput').value = String(new Date().getHours());
+  document.getElementById('ctxHourInput').addEventListener('change', () => runAnalysis(false));
+  document.getElementById('ctxSleepSelect').addEventListener('change', () => runAnalysis(false));
+  document.getElementById('ctxActivitySelect').addEventListener('change', () => runAnalysis(false));
+
+  // ---------- Timer Inkubasi ≤ 15 Menit (menit ke-5, 10, 15) ----------
+  let timerSec = 0;
+  let timerId = null;
+  const timerDisplay = document.getElementById('incubationTimerDisplay');
+  const btnTimer = document.getElementById('btnTimerToggle');
+  const btnTimerReset = document.getElementById('btnTimerReset');
+  const fmtTimer = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  btnTimer.addEventListener('click', () => {
+    if (timerId) {
+      clearInterval(timerId);
+      timerId = null;
+      btnTimer.textContent = 'Lanjut';
+    } else {
+      btnTimer.textContent = 'Jeda';
+      timerId = setInterval(() => {
+        timerSec++;
+        timerDisplay.textContent = fmtTimer(timerSec);
+        const mins = Math.floor(timerSec / 60);
+        if (timerSec % 60 === 0 && (mins === 5 || mins === 10 || mins === 15)) {
+          document.getElementById('reactionMinuteInput').value = String(mins);
+          showToast(mins === 15 ? 'Menit ke-15 tercapai — cek indikator stop-flow L5 lalu pindai!' : `Titik kalibrasi menit ke-${mins} tercapai.`);
+        }
+      }, 1000);
+    }
+  });
+  btnTimerReset.addEventListener('click', () => {
+    if (timerId) clearInterval(timerId);
+    timerId = null;
+    timerSec = 0;
+    timerDisplay.textContent = '00:00';
+    btnTimer.textContent = 'Mulai';
+  });
 
   document.getElementById('btnAutoDetect').addEventListener('click', () => {
     const res = scanner.autoDetectCardAndZones();
@@ -318,7 +356,50 @@ function runAnalysis(showNotice = false) {
     reactionMinute
   });
 
+  const stopFlowOk = document.getElementById('stopFlowChecked')?.checked ?? true;
+  const ctxHour = Number(document.getElementById('ctxHourInput')?.value ?? new Date().getHours());
+  const ctxSleep = document.getElementById('ctxSleepSelect')?.value ?? 'mid';
+  const ctxActivity = document.getElementById('ctxActivitySelect')?.value ?? 'no';
+
   result.thumbnail = scanner.getThumbnailDataUrl();
+  result.stopFlowOk = stopFlowOk;
+  result.physioContext = { hour: ctxHour, sleep: ctxSleep, activity: ctxActivity };
+
+  const contextNotes = [];
+  if (ctxHour >= 5 && ctxHour <= 9) {
+    contextNotes.push(`Jam ${ctxHour}:00 (pagi): kadar kortisol secara alami lebih tinggi (ritme sirkadian / Cortisol Awakening Response).`);
+  }
+  if (ctxSleep === 'low') {
+    contextNotes.push('Durasi tidur < 5 jam dapat memicu kenaikan kortisol & kelelahan akut.');
+  }
+  if (ctxActivity === 'yes') {
+    contextNotes.push('Baru berolahraga (< 60 mnt): konsentrasi Na⁺/Cl⁻ keringat dapat berfluktuasi akibat aktivitas fisik.');
+  }
+  result.contextNotes = contextNotes;
+
+  // Berani menahan hasil bila stop-flow belum terisi atau confidence terlalu rendah
+  if (!stopFlowOk) {
+    result.qualityGate = {
+      status: 'BLOCKED',
+      label: 'Ulangi / Tunggu Indikator Stop-Flow L5',
+      message: 'Indikator stop-flow pada lapisan L5 belum dicentang terisi merata (pad ≤ 60 μL). Pemindaian terlalu dini berisiko menghasilkan status "Normal" palsu.',
+      tips: [
+        'Tunggu hingga keringat mengisi kedua zona Ø 5 mm secara merata (maksimal ≤ 15 menit).',
+        'Centang kotak "Indikator stop-flow L5 sudah terisi merata" lalu tekan shutter untuk memindai.'
+      ]
+    };
+  } else if (result.confidence < 55 && result.qualityGate.status !== 'BLOCKED') {
+    result.qualityGate = {
+      status: 'BLOCKED',
+      label: 'Ulangi Foto — Pembacaan Belum Valid',
+      message: `Tingkat keyakinan pembacaan terlalu rendah (${result.confidence}%, error ΔE₀₀ = ${result.calibration.meanDeltaEAfter}). Aplikasi tidak memaksa masuk ke kategori risiko agar tetap jujur secara ilmiah.`,
+      tips: [
+        'Pastikan strip referensi mini matte berada di samping patch dan tidak miring.',
+        'Perbaiki pencahayaan ruangan & hindari pantulan kilap film L5.'
+      ]
+    };
+  }
+
   state.latestScan = result;
 
   renderScanResult(result);
@@ -392,6 +473,12 @@ function renderScanResult(r) {
       <strong style="font-size:0.8rem">Saran Cepat:</strong>
       <ul class="rec-list">${r.riskMatrix.recommendations.map((rec) => `<li>${esc(rec)}</li>`).join('')}</ul>
     </div>
+
+    ${
+      r.contextNotes?.length
+        ? `<div class="gate-warn" style="margin-top:10px;margin-bottom:0"><strong>Konteks Fisiologis (${r.physioContext?.hour ?? '-'}:00):</strong><ul class="rec-list" style="color:#6b4100;margin-top:4px">${r.contextNotes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>`
+        : ''
+    }
 
     <details class="ios-details">
       <summary>Lihat Detail Teknis AI (ΔE₀₀ ${r.calibration.meanDeltaEBefore} → ${r.calibration.meanDeltaEAfter} • ${modeText}) ▾</summary>

@@ -197,6 +197,45 @@
             </button>
           </div>
 
+          <!-- Panel Timer Inkubasi ≤ 15 Menit & Ceklis Stop-Flow L5 -->
+          <div class="protocol-bar">
+            <div class="timer-block">
+              <span class="timer-label">Timer Inkubasi (≤ 15 mnt)</span>
+              <strong id="incubationTimerDisplay">00:00</strong>
+              <div class="btn-row" style="gap:4px">
+                <button type="button" class="btn btn-sm btn-primary" id="btnTimerToggle">Mulai</button>
+                <button type="button" class="btn btn-sm" id="btnTimerReset">Reset</button>
+              </div>
+            </div>
+            <label class="stopflow-check">
+              <input type="checkbox" id="stopFlowChecked" checked />
+              <span>Indikator <strong>stop-flow L5</strong> sudah terisi merata (pad ≤ 60 μL)</span>
+            </label>
+          </div>
+
+          <!-- Filter Bias Fisiologis 3 Tap (Jam, Tidur, Aktivitas) -->
+          <div class="context-bar">
+            <div class="field">
+              <label for="ctxHourInput">Jam Pindai</label>
+              <input type="number" id="ctxHourInput" min="0" max="23" value="10" />
+            </div>
+            <div class="field">
+              <label for="ctxSleepSelect">Durasi Tidur</label>
+              <select id="ctxSleepSelect">
+                <option value="good">≥ 7 jam (Cukup)</option>
+                <option value="mid" selected>5–7 jam (Kurang)</option>
+                <option value="low">&lt; 5 jam (Sangat kurang)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ctxActivitySelect">Olahraga?</label>
+              <select id="ctxActivitySelect">
+                <option value="no" selected>Tidak</option>
+                <option value="yes">Ya (&lt; 60 mnt lalu)</option>
+              </select>
+            </div>
+          </div>
+
           <!-- Pengaturan Simulasi & Kalibrasi Dirapikan dalam Drawer -->
           <details class="cam-settings-drawer">
             <summary>
@@ -506,6 +545,44 @@
             <div class="step-num">C</div>
             <div style="font-weight:700;font-size:0.9rem">Reusable Spectral Reader (v2.0)</div>
             <div style="font-size:0.78rem;color:var(--ink-muted);margin-top:4px">Roadmap lanjutan: pembaca klip pakai ulang berbasis sensor warna <code>TCS34725 / AS7341</code> + BLE untuk pembacaan kurva real-time menit ke-0 s.d. ke-15 tanpa kamera HP.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mb-16">
+        <h2 class="card-title mb-12">Kerangka Uji Akurasi &amp; Validasi (Untuk Konsultasi Dosen / PKM)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Tahap Uji</th><th>Apa yang Diuji</th><th>Acuan / Metrik</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Konsistensi Optik</strong></td>
+                <td>Patch warna yang sama difoto 3–4 HP Android berbeda pada lampu putih, hangat, dan cahaya siang.</td>
+                <td>Selisih warna <strong>ΔE₀₀</strong> pakai strip referensi mini matte vs tanpa strip.</td>
+              </tr>
+              <tr>
+                <td><strong>2. Validasi Kimia &amp; Kanal B</strong></td>
+                <td>Larutan keringat buatan ISO 3160-2 (kortisol, Na⁺/Cl⁻ 20–120 mM, dan pH) secara terpisah maupun gabungan.</td>
+                <td>Spektrofotometer UV-Vis / pH meter untuk membentuk kurva standar &amp; <strong>cek interferensi pH terhadap pembacaan Na⁺/Cl⁻</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>3. Uji Model AI / Kalibrasi</strong></td>
+                <td>Data latih &amp; uji dipisahkan berdasarkan kondisi cahaya dan perangkat HP agar tidak <em>overfitting</em>.</td>
+                <td><em>Confusion matrix</em> (presisi/sensitivitas 4 kategori risiko) serta MAE / R².</td>
+              </tr>
+              <tr>
+                <td><strong>4. Pilot Uji Pakai</strong></td>
+                <td>Pengujian terbatas di jam berbeda disertai log durasi tidur &amp; olahraga.</td>
+                <td>Kesesuaian dengan tensimeter digital &amp; kuesioner stres PSS-10.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="disclaimer-bar mt-12" style="margin-bottom:0">
+          <div>
+            <strong>Catatan Interferensi Kimia Kanal B:</strong> Karena Na⁺/Cl⁻ (20–120 mM) dan pH digabung pada satu zona reaksi (indikator bebas merkuri + <em>bromothymol blue</em>), pengujian laboratorium wajib memisahkan efek perubahan pH agar tidak salah dibaca sebagai lonjakan natrium.
           </div>
         </div>
       </div>
