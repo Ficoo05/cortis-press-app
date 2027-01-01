@@ -288,7 +288,7 @@ function solveLinearSystem(A, b) {
  * Menggunakan ridge regularization ke prior matriks identitas (atau gain white balance)
  * sehingga stabil bahkan pada pencahayaan ekstrem/derau tinggi.
  */
-export function computeColorCalibration(measuredPatches, mode = 'ccm') {
+export function computeColorCalibration(measuredPatches, mode = 'ccm', { lowLightBoost = true } = {}) {
   const targetPatches = REFERENCE_CARD_PATCHES;
   const paired = targetPatches
     .map((tp) => {
@@ -309,22 +309,37 @@ export function computeColorCalibration(measuredPatches, mode = 'ccm') {
 
   // Fallback white-balance gain from white patch (W)
   const wPatch = paired.find((p) => p.id === 'W') || paired[0];
+  const rawWhiteLum = 0.2126 * wPatch.measuredRgb[0] + 0.7152 * wPatch.measuredRgb[1] + 0.0722 * wPatch.measuredRgb[2];
+
+  // Adaptive Low-Light Exposure Rescue (memperkuat sinyal gelap tanpa merusak rasio kromatisitas)
+  let exposureGain = 1.0;
+  if (lowLightBoost && rawWhiteLum < 168 && rawWhiteLum > 22) {
+    const avgLin = (wPatch.measuredLin[0] + wPatch.measuredLin[1] + wPatch.measuredLin[2]) / 3;
+    const tgtLin = (wPatch.targetLin[0] + wPatch.targetLin[1] + wPatch.targetLin[2]) / 3;
+    exposureGain = clamp(tgtLin / Math.max(0.05, avgLin), 1.0, 3.6);
+  }
+
+  const boostedLin = (lin) => lin.map((v) => clamp(v * exposureGain, 0, 1));
+  const wLinBoosted = boostedLin(wPatch.measuredLin);
   const wbGain = [0, 1, 2].map((c) => {
-    const denom = Math.max(0.08, wPatch.measuredLin[c]);
-    return clamp(wPatch.targetLin[c] / denom, 0.45, 2.6);
+    const denom = Math.max(0.06, wLinBoosted[c]);
+    return clamp(wPatch.targetLin[c] / denom, 0.45, 3.2);
   });
 
   // Identity + WB fallback matrix (3 rows of [wr, wg, wb, bias])
   let matrix = [
-    [wbGain[0], 0, 0, 0],
-    [0, wbGain[1], 0, 0],
-    [0, 0, wbGain[2], 0]
+    [wbGain[0] * exposureGain, 0, 0, 0],
+    [0, wbGain[1] * exposureGain, 0, 0],
+    [0, 0, wbGain[2] * exposureGain, 0]
   ];
 
   let activeMode = 'white-balance';
   if (mode === 'ccm' && paired.length >= 4) {
-    const lambda = 0.006; // Gentle ridge penalty to prevent overfit
-    const X = paired.map((p) => [p.measuredLin[0], p.measuredLin[1], p.measuredLin[2], 1]);
+    const lambda = 0.005; // Gentle ridge penalty to prevent overfit
+    const X = paired.map((p) => {
+      const bl = boostedLin(p.measuredLin);
+      return [bl[0], bl[1], bl[2], 1];
+    });
     const XtX = Array.from({ length: 4 }, () => [0, 0, 0, 0]);
     for (let i = 0; i < 4; i++) {
       for (let j = 0; j < 4; j++) {
@@ -346,7 +361,7 @@ export function computeColorCalibration(measuredPatches, mode = 'ccm') {
         Xty[i] = s + lambda * prior[i];
       }
       const w = solveLinearSystem(XtX, Xty);
-      if (!w || w.some((v) => !Number.isFinite(v) || Math.abs(v) > 4.0)) {
+      if (!w || w.some((v) => !Number.isFinite(v) || Math.abs(v) > 4.5)) {
         ok = false;
         break;
       }
@@ -354,7 +369,12 @@ export function computeColorCalibration(measuredPatches, mode = 'ccm') {
     }
 
     if (ok) {
-      matrix = solvedRows;
+      matrix = solvedRows.map((row) => [
+        row[0] * exposureGain,
+        row[1] * exposureGain,
+        row[2] * exposureGain,
+        row[3]
+      ]);
       activeMode = 'ccm-3x4';
     }
   } else if (mode === 'none') {
@@ -364,6 +384,7 @@ export function computeColorCalibration(measuredPatches, mode = 'ccm') {
       [0, 0, 1, 0]
     ];
     activeMode = 'raw';
+    exposureGain = 1.0;
   }
 
   const applyColor = (rgb) => {
@@ -407,6 +428,7 @@ export function computeColorCalibration(measuredPatches, mode = 'ccm') {
   return {
     mode: activeMode,
     matrix,
+    exposureGain: +exposureGain.toFixed(2),
     wbGain: wbGain.map((v) => +v.toFixed(2)),
     meanDeltaEBefore,
     meanDeltaEAfter,
@@ -604,10 +626,11 @@ export function analyzeScan({
   kanalBRoi,
   curves,
   calibrationMode = 'ccm',
+  lowLightBoost = true,
   reactionMinute = 15,
   source = 'camera'
 }) {
-  const calibration = computeColorCalibration(measuredPatches, calibrationMode);
+  const calibration = computeColorCalibration(measuredPatches, calibrationMode, { lowLightBoost });
   const kanalACalRgb = calibration.applyColor(kanalARoi.rgb);
   const kanalBCalRgb = calibration.applyColor(kanalBRoi.rgb);
 
@@ -667,6 +690,40 @@ export function analyzeScan({
     warnings.push('Menggunakan kurva warna baseline teoretis. Untuk publikasi/uji klinis, masukkan data kalibrasi ISO 3160-2 di tab Kalibrasi Lab.');
   }
 
+  // Quality Gate — cegah AI menebak hasil salah saat cahaya terlalu gelap atau kartu warna meleset
+  const whiteLum = calibration.lighting.whiteLum;
+  const maxGlare = Math.max(kanalA.glarePct, kanalB.glarePct);
+  let qualityGate = {
+    status: 'READY', // 'READY' | 'WARNING' | 'BLOCKED'
+    label: 'Kualitas Optimal',
+    message: 'Pencahayaan seimbang dan kartu warna 2×3 terkalibrasi akurat.',
+    tips: []
+  };
+
+  if (whiteLum < 68 || (calibration.meanDeltaEAfter > 10 && whiteLum < 100)) {
+    qualityGate = {
+      status: 'BLOCKED',
+      label: 'Cahaya Terlalu Gelap — Ulangi Foto',
+      message: `Luminansi kartu putih hanya ${whiteLum}/255 (error ΔE₀₀ = ${calibration.meanDeltaEAfter}). Hasil risiko disembunyikan sementara agar tidak salah baca.`,
+      tips: [
+        'Pindah ke dekat jendela dengan cahaya siang merata (hindari lampu redup).',
+        'Aktifkan lampu/senter HP dengan jarak ±20 cm dan miringkan kamera 10–15° agar tidak silau.',
+        'Pastikan kotak Kartu Warna 2×3 pas di atas kartu fisik (atau klik Deteksi Otomatis AI).'
+      ]
+    };
+  } else if (calibration.meanDeltaEAfter > 6.5 || maxGlare > 16 || whiteLum < 110 || whiteLum > 250) {
+    const tips = [];
+    if (whiteLum < 110) tips.push(`Cahaya agak redup (${whiteLum}/255). AI sudah mengaktifkan Low-Light Boost ×${calibration.exposureGain}, namun cahaya lebih terang akan lebih akurat.`);
+    if (maxGlare > 16) tips.push(`Silau pada film L5 (${maxGlare.toFixed(0)}%). Miringkan HP 10–15° dari arah lampu.`);
+    if (calibration.meanDeltaEAfter > 6.5) tips.push(`Kartu warna kurang presisi (ΔE₀₀ = ${calibration.meanDeltaEAfter}). Gunakan tombol Deteksi Otomatis AI.`);
+    qualityGate = {
+      status: 'WARNING',
+      label: 'Perlu Perhatian Pencahayaan',
+      message: 'Pembacaan tetap ditampilkan, tetapi akurasi bisa ditingkatkan dengan memperbaiki cahaya atau posisi ROI.',
+      tips
+    };
+  }
+
   return {
     id: `CP-${Date.now()}`,
     timestamp: new Date().toISOString(),
@@ -674,8 +731,10 @@ export function analyzeScan({
     reactionMinute,
     isLabCalibrated: !!curves.isLabCalibrated,
     confidence,
+    qualityGate,
     calibration: {
       mode: calibration.mode,
+      exposureGain: calibration.exposureGain,
       meanDeltaEBefore: calibration.meanDeltaEBefore,
       meanDeltaEAfter: calibration.meanDeltaEAfter,
       maxDeltaEAfter: calibration.maxDeltaEAfter,
