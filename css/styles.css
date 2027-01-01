@@ -1,32 +1,32 @@
-/* CORTIS-PRESS Design System — Clinical Biotech Lab Theme */
+/* CORTIS-PRESS Design System — Mobile JKN Redesign Inspired Theme */
 :root {
-  --bg: #f3f7f6;
+  --bg: #f8fcff;
   --surface: #ffffff;
-  --surface-alt: #f8fbfa;
-  --surface-teal: #e8f3f1;
-  --line: #dbe5e3;
-  --line-strong: #c2d1ce;
-  --ink: #122120;
-  --ink-muted: #4b615f;
-  --ink-soft: #6f8482;
+  --surface-alt: #f5fcff;
+  --surface-teal: #e1f6ff;
+  --line: #e2e2e2;
+  --line-strong: #c8dae3;
+  --ink: #221c1c;
+  --ink-muted: #5a666c;
+  --ink-soft: #828282;
 
-  --primary: #0d6b66;
-  --primary-hover: #0a5450;
-  --primary-soft: #e0f1ef;
+  --primary: #1496c9;
+  --primary-hover: #005b80;
+  --primary-soft: #e1f6ff;
 
   --kanal-a: #c82b78;
   --kanal-a-soft: #fbeaf3;
-  --kanal-b: #1f78b4;
-  --kanal-b-soft: #e8f3fa;
+  --kanal-b: #1496c9;
+  --kanal-b-soft: #e1f6ff;
 
-  --safe: #0e855c;
-  --safe-soft: #e6f6ef;
-  --warn: #b86c08;
-  --warn-soft: #fef5e5;
-  --warn-alt: #b8441e;
-  --warn-alt-soft: #fdefea;
-  --danger: #bf2649;
-  --danger-soft: #fcebf0;
+  --safe: #0c9d61;
+  --safe-soft: #e5f5ec;
+  --warn: #c77600;
+  --warn-soft: #fff7e1;
+  --warn-alt: #d05824;
+  --warn-alt-soft: #fff1eb;
+  --danger: #ec2d30;
+  --danger-soft: #fef2f2;
 
   --radius: 14px;
   --radius-sm: 9px;
@@ -89,11 +89,11 @@ body {
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #0d6b66 0%, #0f4c5c 100%);
+  background: linear-gradient(135deg, #005b80 0%, #26a8db 100%);
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(13, 107, 102, 0.25);
+  box-shadow: 0 4px 12px rgba(20, 150, 201, 0.28);
 }
 
 .brand-text h1 {
@@ -204,9 +204,9 @@ body {
   gap: 10px;
   padding: 11px 14px;
   border-radius: var(--radius-sm);
-  background: #edf6f5;
+  background: #e1f6ff;
   border-left: 4px solid var(--primary);
-  color: #1d403d;
+  color: #00435e;
   font-size: 0.81rem;
   margin-bottom: 18px;
 }
@@ -322,17 +322,17 @@ body {
 }
 
 .btn-accent {
-  background: linear-gradient(135deg, #0d6b66 0%, #0f857e 100%);
+  background: linear-gradient(135deg, #005b80 0%, #1496c9 65%, #26a8db 100%);
   border-color: transparent;
   color: #fff;
   padding: 11px 18px;
   font-size: 0.9rem;
-  box-shadow: 0 4px 14px rgba(13, 107, 102, 0.28);
+  box-shadow: 0 4px 14px rgba(20, 150, 201, 0.28);
 }
 
 .btn-accent:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(13, 107, 102, 0.34);
+  box-shadow: 0 6px 18px rgba(20, 150, 201, 0.36);
   color: #fff;
 }
 
@@ -1124,7 +1124,7 @@ td.highlight-col {
 
 /* ---------- Hero Banner (Info PKM) ---------- */
 .pkm-hero {
-  background: linear-gradient(135deg, #0d6b66 0%, #0d4b59 100%);
+  background: linear-gradient(135deg, #005b80 0%, #1496c9 65%, #26a8db 100%);
   color: #fff;
   border-radius: 16px;
   padding: 24px;
