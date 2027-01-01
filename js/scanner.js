@@ -290,6 +290,133 @@ export class PatchScanner {
     ctx.fill();
   }
 
+  // ---------- Live Readiness Check (Cahaya, Silau L5, Kartu 2×3) ----------
+  getReadiness() {
+    const s = this.getSamples();
+    const w = s.measuredPatches.find((p) => p.id === 'W') || s.measuredPatches[0];
+    const whiteLum = Math.round(0.2126 * w.rgb[0] + 0.7152 * w.rgb[1] + 0.0722 * w.rgb[2]);
+    const maxGlare = Math.max(s.kanalARoi.glarePct || 0, s.kanalBRoi.glarePct || 0, w.glarePct || 0);
+    const lums = s.measuredPatches.map((p) => 0.2126 * p.rgb[0] + 0.7152 * p.rgb[1] + 0.0722 * p.rgb[2]);
+    const contrast = Math.max(...lums) - Math.min(...lums);
+
+    return {
+      whiteLum,
+      lightingOk: whiteLum >= 95 && whiteLum <= 248,
+      lightingLevel: whiteLum < 68 ? 'dark' : whiteLum < 105 ? 'dim' : whiteLum > 248 ? 'bright' : 'ok',
+      glarePct: +maxGlare.toFixed(0),
+      glareOk: maxGlare < 14,
+      cardContrast: Math.round(contrast),
+      cardOk: contrast >= 55
+    };
+  }
+
+  // ---------- Auto-Detect Kartu Referensi 2×3 (Kurangi Drag Manual) ----------
+  autoDetectCardAndZones() {
+    const imgData = this.sourceCtx.getImageData(0, 0, LOGICAL_W, LOGICAL_H);
+    const { width, height, data } = imgData;
+
+    let minX = width, minY = height, maxX = 0, maxY = 0, darkHits = 0;
+    for (let y = 10; y < height - 10; y += 3) {
+      for (let x = 10; x < width - 10; x += 3) {
+        const i = (y * width + x) * 4;
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const isDarkNeutral = lum < 75 && Math.max(r, g, b) - Math.min(r, g, b) < 30;
+        if (isDarkNeutral) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          darkHits++;
+        }
+      }
+    }
+
+    const boxW = maxX - minX;
+    const boxH = maxY - minY;
+    const looksValidCard =
+      darkHits > 40 &&
+      boxW >= 80 && boxW <= 340 &&
+      boxH >= 55 && boxH <= 240 &&
+      boxW / Math.max(1, boxH) >= 1.15 &&
+      boxW / Math.max(1, boxH) <= 1.95;
+
+    if (looksValidCard) {
+      const padX = Math.round(boxW * 0.05);
+      const padY = Math.round(boxH * 0.07);
+      const w = boxW - padX * 2;
+      const h = Math.round(w * (2 / 3));
+      this.rois.card = {
+        x: Math.max(8, Math.min(LOGICAL_W - w - 8, minX + padX)),
+        y: Math.max(24, Math.min(LOGICAL_H - h - 8, minY + padY)),
+        w,
+        h
+      };
+
+      if (this.rois.card.x > LOGICAL_W * 0.45) {
+        const cx = this.rois.card.x - Math.round(w * 0.88);
+        const cy = this.rois.card.y - Math.round(h * 0.08);
+        this.rois.kanalA.x = Math.max(40, cx - Math.round(w * 0.29));
+        this.rois.kanalA.y = Math.max(40, cy);
+        this.rois.kanalB.x = Math.max(90, cx + Math.round(w * 0.29));
+        this.rois.kanalB.y = Math.max(40, cy);
+      }
+      this.draw();
+      this.onChange();
+      return { detected: true, message: 'Kartu warna 2×3 & posisi patch terdeteksi otomatis.' };
+    }
+
+    this.rois = this.defaultRois();
+    this.draw();
+    this.onChange();
+    return {
+      detected: false,
+      message: 'Bingkai kartu warna belum terbaca jelas. Sejajarkan kartu di sisi kanan patch atau geser manual sebentar.'
+    };
+  }
+
+  // ---------- Multi-Frame Burst Averaging (Reduksi Derau Cahaya Rendah) ----------
+  async captureBurstFrame(frames = 5) {
+    if (this.mode !== 'camera') return false;
+    const tmp = document.createElement('canvas');
+    tmp.width = LOGICAL_W;
+    tmp.height = LOGICAL_H;
+    const tctx = tmp.getContext('2d', { willReadFrequently: true });
+    const acc = new Float32Array(LOGICAL_W * LOGICAL_H * 4);
+
+    for (let f = 0; f < frames; f++) {
+      this._drawVideoFrame();
+      tctx.drawImage(this.sourceCanvas, 0, 0);
+      const d = tctx.getImageData(0, 0, LOGICAL_W, LOGICAL_H).data;
+      for (let i = 0; i < d.length; i++) acc[i] += d[i];
+      await new Promise((r) => setTimeout(r, 45));
+    }
+
+    const out = tctx.createImageData(LOGICAL_W, LOGICAL_H);
+    for (let i = 0; i < out.data.length; i++) {
+      out.data[i] = Math.round(acc[i] / frames);
+    }
+    this.sourceCtx.putImageData(out, 0, 0);
+    this.stopCamera();
+    this.mode = 'image';
+    this.autoDetectCardAndZones();
+    return true;
+  }
+
+  async toggleTorch(enable) {
+    if (!this.stream) return false;
+    const track = this.stream.getVideoTracks()[0];
+    if (!track?.getCapabilities) return false;
+    const caps = track.getCapabilities();
+    if (!caps.torch) return false;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: !!enable }] });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   // ---------- Upload Foto ----------
   loadImageFile(file) {
     return new Promise((resolve, reject) => {
