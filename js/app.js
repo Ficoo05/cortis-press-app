@@ -100,20 +100,25 @@ function hexToRgbArray(hex) {
 }
 
 // ---------- Inisialisasi Navigasi Tab ----------
+function switchTab(target) {
+  document.querySelectorAll('.nav-btn[data-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === target);
+  });
+  document.querySelectorAll('.tab-panel').forEach((p) => {
+    p.classList.toggle('active', p.id === `tab-${target}`);
+  });
+  if (target === 'lab') renderLabTab();
+  if (target === 'riwayat') renderHistoryTab();
+  if (target === 'validasi') renderValidationOutputs();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 function initTabs() {
-  const buttons = document.querySelectorAll('.nav-btn[data-tab]');
-  buttons.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.tab;
-      buttons.forEach((b) => b.classList.toggle('active', b.dataset.tab === target));
-      document.querySelectorAll('.tab-panel').forEach((p) => {
-        p.classList.toggle('active', p.id === `tab-${target}`);
-      });
-      if (target === 'lab') renderLabTab();
-      if (target === 'riwayat') renderHistoryTab();
-      if (target === 'validasi') renderValidationOutputs();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    });
+  document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+  document.querySelectorAll('[data-jump]').forEach((el) => {
+    el.addEventListener('click', () => switchTab(el.dataset.jump));
   });
 }
 
@@ -162,22 +167,29 @@ function initScanner() {
 
   document.getElementById('calModeSelect').addEventListener('change', () => runAnalysis(false));
   document.getElementById('reactionMinuteInput').addEventListener('change', () => runAnalysis(false));
+  document.getElementById('lowLightBoostToggle').addEventListener('change', () => runAnalysis(false));
+
+  document.getElementById('btnAutoDetect').addEventListener('click', () => {
+    const res = scanner.autoDetectCardAndZones();
+    showToast(res.message);
+  });
 
   document.getElementById('btnResetRoi').addEventListener('click', () => {
     scanner.resetRois();
     showToast('Posisi kotak ROI dikembalikan ke awal.');
   });
 
-  document.getElementById('btnAnalyzeScan').addEventListener('click', () => {
+  document.getElementById('btnAnalyzeScan').addEventListener('click', async () => {
     if (scanner.mode === 'camera') {
-      scanner.captureCameraFrame();
+      await scanner.captureBurstFrame(5);
       document.getElementById('btnCaptureFrame').style.display = 'none';
-      modeBadge.textContent = 'Mode: Foto Kamera';
+      document.getElementById('btnTorch').style.display = 'none';
+      modeBadge.textContent = 'Mode: Foto Kamera (5-Frame)';
     }
     runAnalysis(true);
   });
 
-  // Upload foto
+  // Upload foto + auto detect langsung
   const uploadInput = document.getElementById('fileUploadInput');
   document.getElementById('btnUploadTrigger').addEventListener('click', () => uploadInput.click());
   uploadInput.addEventListener('change', async (e) => {
@@ -185,33 +197,52 @@ function initScanner() {
     if (!file) return;
     try {
       await scanner.loadImageFile(file);
-      modeBadge.textContent = `Mode: Foto (${file.name.slice(0, 20)})`;
+      const det = scanner.autoDetectCardAndZones();
+      modeBadge.textContent = `Mode: Foto (${file.name.slice(0, 18)})`;
       document.getElementById('btnCaptureFrame').style.display = 'none';
-      showToast('Foto dimuat. Geser kotak ROI ke Kanal A, B, dan Kartu Warna.');
+      document.getElementById('btnTorch').style.display = 'none';
+      showToast(det.message);
     } catch (err) {
       showToast(err.message);
     }
     uploadInput.value = '';
   });
 
-  // Kamera langsung
+  // Kamera langsung + Senter + Burst 5 Frame
   const btnCam = document.getElementById('btnStartCamera');
   const btnCap = document.getElementById('btnCaptureFrame');
+  const btnTorch = document.getElementById('btnTorch');
+  let torchOn = false;
   btnCam.addEventListener('click', async () => {
     try {
       await scanner.startCamera();
       modeBadge.textContent = 'Mode: Kamera Langsung';
       btnCap.style.display = 'inline-flex';
-      showToast('Kamera aktif. Posisikan patch + kartu warna di bingkai lalu tekan Ambil Foto.');
+      btnTorch.style.display = 'inline-flex';
+      torchOn = false;
+      btnTorch.textContent = 'Senter';
+      showToast('Kamera aktif. Cek 3 indikator siap potret di atas layar.');
     } catch (err) {
       showToast(err.message);
     }
   });
-  btnCap.addEventListener('click', () => {
-    scanner.captureCameraFrame();
+  btnTorch.addEventListener('click', async () => {
+    torchOn = !torchOn;
+    const ok = await scanner.toggleTorch(torchOn);
+    if (!ok) {
+      torchOn = false;
+      showToast('Senter tidak didukung di perangkat/browser ini. Dekatkan ke cahaya jendela.');
+    } else {
+      btnTorch.textContent = torchOn ? 'Senter: ON' : 'Senter';
+    }
+  });
+  btnCap.addEventListener('click', async () => {
+    showToast('Mengambil 5 frame untuk meredam derau cahaya...');
+    await scanner.captureBurstFrame(5);
     btnCap.style.display = 'none';
-    modeBadge.textContent = 'Mode: Foto Kamera';
-    showToast('Frame ditangkap — analisis warna AI selesai.');
+    btnTorch.style.display = 'none';
+    modeBadge.textContent = 'Mode: Foto Kamera (5-Frame)';
+    runAnalysis(true);
   });
 
   document.getElementById('btnSaveScan').addEventListener('click', saveCurrentScanToHistory);
@@ -224,15 +255,36 @@ function initScanner() {
   runAnalysis(false);
 }
 
+function updateReadinessPills() {
+  if (!scanner) return;
+  const rd = scanner.getReadiness();
+  const pillLight = document.getElementById('pillLight');
+  const pillGlare = document.getElementById('pillGlare');
+  const pillCard = document.getElementById('pillCard');
+  if (!pillLight || !pillGlare || !pillCard) return;
+
+  pillLight.className = `ready-pill ${rd.lightingLevel === 'dark' ? 'bad' : rd.lightingLevel === 'ok' ? '' : 'warn'}`;
+  pillLight.innerHTML = `Cahaya <small>${rd.lightingLevel === 'dark' ? 'Gelap' : rd.lightingLevel === 'dim' ? 'Redup' : rd.lightingLevel === 'bright' ? 'Silau' : 'Optimal'} ${rd.whiteLum}</small>`;
+
+  pillGlare.className = `ready-pill ${rd.glareOk ? '' : 'warn'}`;
+  pillGlare.innerHTML = `Silau L5 <small>${rd.glareOk ? 'Aman' : `${rd.glarePct}%`}</small>`;
+
+  pillCard.className = `ready-pill ${rd.cardOk ? '' : 'warn'}`;
+  pillCard.innerHTML = `Kartu 2×3 <small>${rd.cardOk ? 'Siap' : 'Cek ROI'}</small>`;
+}
+
 function runAnalysis(showNotice = false) {
+  updateReadinessPills();
   const samples = scanner.getSamples();
   const calibrationMode = document.getElementById('calModeSelect').value;
+  const lowLightBoost = document.getElementById('lowLightBoostToggle')?.checked ?? true;
   const reactionMinute = Number(document.getElementById('reactionMinuteInput').value) || 15;
 
   const result = analyzeScan({
     ...samples,
     curves: state.curves,
     calibrationMode,
+    lowLightBoost,
     reactionMinute
   });
 
@@ -244,7 +296,11 @@ function runAnalysis(showNotice = false) {
   updateStatusPill();
 
   if (showNotice) {
-    showToast(`Analisis selesai — ${result.riskMatrix.title} (ΔE₀₀ ${result.calibration.meanDeltaEAfter})`);
+    showToast(
+      result.qualityGate.status === 'BLOCKED'
+        ? 'Cahaya terlalu gelap — ulangi foto agar hasil tidak salah.'
+        : `Analisis selesai — ${result.riskMatrix.title} (ΔE₀₀ ${result.calibration.meanDeltaEAfter})`
+    );
   }
 }
 
@@ -255,16 +311,41 @@ function renderScanResult(r) {
   const container = document.getElementById('scanResultContainer');
   const modeText =
     r.calibration.mode === 'ccm-3x4'
-      ? 'CCM 3×4'
+      ? `CCM 3×4${r.calibration.exposureGain > 1.05 ? ` + Boost ×${r.calibration.exposureGain}` : ''}`
       : r.calibration.mode === 'white-balance'
         ? 'White Balance'
         : 'RAW';
 
+  // Quality Gate BLOCKED: jangan tebak hasil salah di cahaya gelap!
+  if (r.qualityGate.status === 'BLOCKED') {
+    container.innerHTML = `
+      <div class="gate-blocked">
+        <h3>⚠ ${esc(r.qualityGate.label)}</h3>
+        <p>${esc(r.qualityGate.message)}</p>
+        <ul class="rec-list" style="color:#5c1018">
+          ${r.qualityGate.tips.map((t) => `<li>${esc(t)}</li>`).join('')}
+        </ul>
+      </div>
+      <div class="cal-strip">
+        <div class="kpi-mini"><span>Luminansi Putih</span><strong style="color:var(--danger)">${r.calibration.lighting.whiteLum}/255</strong></div>
+        <div class="kpi-mini"><span>Error ΔE₀₀</span><strong>${r.calibration.meanDeltaEAfter}</strong></div>
+        <div class="kpi-mini"><span>Status Gate</span><strong style="color:var(--danger)">DITAHAN</strong></div>
+      </div>
+      <p style="font-size:0.78rem;color:var(--ink-muted);margin:0">Ini fitur pengaman agar aplikasi tidak menampilkan kategori risiko keliru saat ruangan gelap atau kartu warna belum terbaca.</p>
+    `;
+    return;
+  }
+
   container.innerHTML = `
+    ${
+      r.qualityGate.status === 'WARNING'
+        ? `<div class="gate-warn"><strong>⚠ ${esc(r.qualityGate.label)}:</strong> ${r.qualityGate.tips.map((t) => esc(t)).join(' • ')}</div>`
+        : ''
+    }
     <div class="risk-banner ${r.riskMatrix.tone}">
       <div class="risk-top">
         <span class="risk-badge">${esc(r.riskMatrix.badge)}</span>
-        <span style="font-family:var(--font-mono);font-size:0.73rem;font-weight:700">
+        <span style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">
           ${r.kanalA.isHighMatrix ? 'A: Tinggi' : 'A: Normal'} × ${r.kanalB.isHighMatrix ? 'B: Tinggi' : 'B: Normal'}
         </span>
       </div>
@@ -272,44 +353,32 @@ function renderScanResult(r) {
       <p class="risk-desc">${esc(r.riskMatrix.summary)}</p>
     </div>
 
-    <div class="cal-strip">
-      <div class="kpi-mini">
-        <span>Error ΔE₀₀ Sebelum → Sesudah</span>
-        <strong>${r.calibration.meanDeltaEBefore} → ${r.calibration.meanDeltaEAfter}</strong>
-      </div>
-      <div class="kpi-mini">
-        <span>Perbaikan AI (${modeText})</span>
-        <strong style="color:var(--safe)">${r.calibration.improvementPct}% lebih akurat</strong>
-      </div>
-      <div class="kpi-mini">
-        <span>Keyakinan Warna</span>
-        <strong>${r.confidence}%</strong>
-      </div>
-    </div>
-
     <div class="channel-cards">
-      ${renderChannelCard(r.kanalA, 'a', 'Kanal A • Kortisol (Burnout)')}
+      ${renderChannelCard(r.kanalA, 'a', 'Kanal A • Kortisol')}
       ${renderChannelCard(r.kanalB, 'b', 'Kanal B • Na⁺/Cl⁻ & pH')}
     </div>
 
-    <div class="ai-box">
-      <div class="ai-box-head">
-        <span>Ringkasan AI Kolorimetri</span>
-        <span>${r.isLabCalibrated ? '✓ ISO 3160-2 Lab' : 'Baseline Teoretis'}</span>
-      </div>
-      <p style="margin:0">${esc(r.aiSummary)}</p>
-    </div>
-
-    ${
-      r.warnings.length
-        ? `<ul class="warn-list">${r.warnings.map((w) => `<li>⚠ ${esc(w)}</li>`).join('')}</ul>`
-        : ''
-    }
-
     <div>
-      <strong style="font-size:0.8rem">Rekomendasi Skrining:</strong>
+      <strong style="font-size:0.8rem">Saran Cepat:</strong>
       <ul class="rec-list">${r.riskMatrix.recommendations.map((rec) => `<li>${esc(rec)}</li>`).join('')}</ul>
     </div>
+
+    <details class="ios-details">
+      <summary>Lihat Detail Teknis AI (ΔE₀₀ ${r.calibration.meanDeltaEBefore} → ${r.calibration.meanDeltaEAfter} • ${modeText}) ▾</summary>
+      <div class="cal-strip mt-12">
+        <div class="kpi-mini"><span>ΔE₀₀ Sebelum → Sesudah</span><strong>${r.calibration.meanDeltaEBefore} → ${r.calibration.meanDeltaEAfter}</strong></div>
+        <div class="kpi-mini"><span>Perbaikan AI</span><strong style="color:var(--safe)">${r.calibration.improvementPct}%</strong></div>
+        <div class="kpi-mini"><span>Keyakinan</span><strong>${r.confidence}%</strong></div>
+      </div>
+      <div class="ai-box" style="margin-top:8px">
+        <p style="margin:0">${esc(r.aiSummary)}</p>
+      </div>
+      ${
+        r.warnings.length
+          ? `<ul class="warn-list">${r.warnings.map((w) => `<li>⚠ ${esc(w)}</li>`).join('')}</ul>`
+          : ''
+      }
+    </details>
   `;
 }
 
@@ -818,7 +887,7 @@ function renderHistoryTab() {
 
 // ---------- Tab 5: Info PKM ----------
 function initInfoTab() {
-  document.getElementById('epidemiologyGrid').innerHTML = EPIDEMIOLOGY_STATS.map(
+  const statsHtml = EPIDEMIOLOGY_STATS.map(
     (s) => `
     <div class="stat-tile ${s.tone}">
       <div class="stat-value">${esc(s.value)}</div>
@@ -827,6 +896,9 @@ function initInfoTab() {
       <div class="stat-src">${esc(s.source)}</div>
     </div>`
   ).join('');
+  document.getElementById('epidemiologyGrid').innerHTML = statsHtml;
+  const homeStats = document.getElementById('homeStatsGrid');
+  if (homeStats) homeStats.innerHTML = statsHtml;
 
   const renderLayers = () => {
     const stackOrder = [...FIVE_LAYERS].reverse(); // L5 di atas → L1 di bawah (seperti exploded diagram)
