@@ -444,6 +444,203 @@ body {
 
 .btn-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 
+/* ---------- iOS Camera Immersive Layout ---------- */
+.cam-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: #0b0b0f;
+  border-radius: 26px;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+
+.cam-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 680 / 420;
+  background: #0b0b0f;
+  overflow: hidden;
+}
+
+.cam-viewport #scannerCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+
+.cam-overlay-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.cam-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.cam-pills .ready-pill {
+  padding: 5px 9px;
+  font-size: 0.69rem;
+  border-radius: 999px;
+  background: rgba(18, 18, 22, 0.72);
+  color: #5ee68a;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  gap: 4px;
+}
+
+.cam-pills .ready-pill.warn {
+  background: rgba(68, 42, 0, 0.78);
+  color: #ffd166;
+}
+
+.cam-pills .ready-pill.bad {
+  background: rgba(84, 12, 18, 0.84);
+  color: #ff8a8a;
+}
+
+.cam-top-actions {
+  display: flex;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.cam-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  background: rgba(20, 20, 24, 0.66);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.cam-icon-btn:hover { background: rgba(255, 255, 255, 0.22); }
+.cam-icon-btn:active { transform: scale(0.92); }
+
+.cam-overlay-bottom {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.cam-mode-chip, .cam-tip-chip {
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(14, 14, 18, 0.64);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.cam-shutter-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 16px 24px 14px;
+  background: #0b0b0f;
+}
+
+.cam-dock-btn {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  min-width: 68px;
+  padding: 6px;
+  border-radius: 12px;
+  transition: background 0.15s ease;
+}
+
+.cam-dock-btn:hover { background: rgba(255, 255, 255, 0.1); }
+
+.cam-shutter-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 3.5px solid #ffffff;
+  background: transparent;
+  padding: 4px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s ease;
+}
+
+.cam-shutter-btn:active { transform: scale(0.92); }
+
+.cam-shutter-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #ffffff;
+  display: block;
+}
+
+.cam-shutter-live .cam-shutter-inner {
+  background: #007aff;
+}
+
+.cam-settings-drawer {
+  background: #18181c;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+  color: #f5f5f7;
+}
+
+.cam-settings-drawer summary {
+  padding: 12px 18px;
+  cursor: pointer;
+  font-size: 0.79rem;
+  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: rgba(255, 255, 255, 0.86);
+  list-style: none;
+}
+
+.cam-settings-drawer summary::-webkit-details-marker { display: none; }
+
+.cam-settings-body {
+  padding: 0 18px 16px;
+  background: #ffffff;
+  color: var(--ink);
+  border-top: 0.5px solid var(--line);
+  padding-top: 14px;
+}
+
 /* ---------- Live Readiness Pills (Anti-Error Scan Bar) ---------- */
 .readiness-bar {
   display: grid;

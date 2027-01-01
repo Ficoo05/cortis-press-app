@@ -183,8 +183,9 @@ function initScanner() {
     if (scanner.mode === 'camera') {
       await scanner.captureBurstFrame(5);
       document.getElementById('btnCaptureFrame').style.display = 'none';
+      document.getElementById('btnAnalyzeScan').style.display = 'grid';
       document.getElementById('btnTorch').style.display = 'none';
-      modeBadge.textContent = 'Mode: Foto Kamera (5-Frame)';
+      modeBadge.textContent = 'Foto Kamera (5-Frame)';
     }
     runAnalysis(true);
   });
@@ -200,6 +201,7 @@ function initScanner() {
       const det = scanner.autoDetectCardAndZones();
       modeBadge.textContent = `Mode: Foto (${file.name.slice(0, 18)})`;
       document.getElementById('btnCaptureFrame').style.display = 'none';
+      document.getElementById('btnAnalyzeScan').style.display = 'grid';
       document.getElementById('btnTorch').style.display = 'none';
       showToast(det.message);
     } catch (err) {
@@ -216,12 +218,13 @@ function initScanner() {
   btnCam.addEventListener('click', async () => {
     try {
       await scanner.startCamera();
-      modeBadge.textContent = 'Mode: Kamera Langsung';
-      btnCap.style.display = 'inline-flex';
-      btnTorch.style.display = 'inline-flex';
+      modeBadge.textContent = 'Kamera Langsung';
+      btnCap.style.display = 'grid';
+      document.getElementById('btnAnalyzeScan').style.display = 'none';
+      btnTorch.style.display = 'grid';
       torchOn = false;
-      btnTorch.textContent = 'Senter';
-      showToast('Kamera aktif. Cek 3 indikator siap potret di atas layar.');
+      btnTorch.style.color = '#fff';
+      showToast('Kamera aktif. Cek 3 indikator siap potret di atas.');
     } catch (err) {
       showToast(err.message);
     }
@@ -233,15 +236,16 @@ function initScanner() {
       torchOn = false;
       showToast('Senter tidak didukung di perangkat/browser ini. Dekatkan ke cahaya jendela.');
     } else {
-      btnTorch.textContent = torchOn ? 'Senter: ON' : 'Senter';
+      btnTorch.style.color = torchOn ? '#ffd60a' : '#fff';
     }
   });
   btnCap.addEventListener('click', async () => {
     showToast('Mengambil 5 frame untuk meredam derau cahaya...');
     await scanner.captureBurstFrame(5);
     btnCap.style.display = 'none';
+    document.getElementById('btnAnalyzeScan').style.display = 'grid';
     btnTorch.style.display = 'none';
-    modeBadge.textContent = 'Mode: Foto Kamera (5-Frame)';
+    modeBadge.textContent = 'Foto Kamera (5-Frame)';
     runAnalysis(true);
   });
 
@@ -264,13 +268,13 @@ function updateReadinessPills() {
   if (!pillLight || !pillGlare || !pillCard) return;
 
   pillLight.className = `ready-pill ${rd.lightingLevel === 'dark' ? 'bad' : rd.lightingLevel === 'ok' ? '' : 'warn'}`;
-  pillLight.innerHTML = `Cahaya <small>${rd.lightingLevel === 'dark' ? 'Gelap' : rd.lightingLevel === 'dim' ? 'Redup' : rd.lightingLevel === 'bright' ? 'Silau' : 'Optimal'} ${rd.whiteLum}</small>`;
+  pillLight.innerHTML = `Cahaya <small>${rd.lightingLevel === 'dark' ? 'Gelap' : rd.lightingLevel === 'dim' ? 'Redup' : rd.lightingLevel === 'bright' ? 'Silau' : 'OK'}</small>`;
 
   pillGlare.className = `ready-pill ${rd.glareOk ? '' : 'warn'}`;
-  pillGlare.innerHTML = `Silau L5 <small>${rd.glareOk ? 'Aman' : `${rd.glarePct}%`}</small>`;
+  pillGlare.innerHTML = `Silau <small>${rd.glareOk ? 'Aman' : `${rd.glarePct}%`}</small>`;
 
   pillCard.className = `ready-pill ${rd.cardOk ? '' : 'warn'}`;
-  pillCard.innerHTML = `Kartu 2×3 <small>${rd.cardOk ? 'Siap' : 'Cek ROI'}</small>`;
+  pillCard.innerHTML = `Kartu <small>${rd.cardOk ? 'Siap' : 'Cek'}</small>`;
 }
 
 function runAnalysis(showNotice = false) {

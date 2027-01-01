@@ -123,75 +123,103 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 1: SCAN AI ==================== -->
+    <!-- ==================== TAB 1: SCAN AI (iOS Camera Layout) ==================== -->
     <section id="tab-scan" class="tab-panel">
-      <div class="scanner-layout">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Pemindai Kolorimetri Pintar</h2>
-              <p class="card-subtitle">Tidak perlu pas sempurna — aktifkan <strong>Deteksi Otomatis AI</strong> &amp; cek 3 indikator siap potret.</p>
-            </div>
-            <div class="btn-row">
-              <button class="btn btn-sm btn-primary" id="btnStartCamera">Kamera</button>
-              <button class="btn btn-sm btn-soft" id="btnTorch" style="display:none">Senter</button>
-              <button class="btn btn-sm btn-primary" id="btnCaptureFrame" style="display:none">Potret (5-Frame)</button>
-              <button class="btn btn-sm" id="btnUploadTrigger">Galeri</button>
-              <input type="file" id="fileUploadInput" accept="image/*" hidden />
-            </div>
-          </div>
-
-          <!-- 3 Indikator Kesiapan Real-Time (Anti-Salah) -->
-          <div class="readiness-bar" id="readinessBar">
-            <div class="ready-pill" id="pillLight">Cahaya <small>—</small></div>
-            <div class="ready-pill" id="pillGlare">Silau L5 <small>—</small></div>
-            <div class="ready-pill" id="pillCard">Kartu 2×3 <small>—</small></div>
-          </div>
-
-          <div class="canvas-shell">
+      <div class="scanner-layout cam-layout">
+        <!-- Kiri: Viewfinder Kamera Gaya iOS -->
+        <div class="cam-stage">
+          <div class="cam-viewport">
             <canvas id="scannerCanvas" aria-label="Area pemindaian patch CORTIS-PRESS dan kartu referensi warna"></canvas>
-          </div>
-          <div class="canvas-hint">
-            <div class="btn-row">
-              <button class="btn btn-sm btn-soft" id="btnAutoDetect">Deteksi Otomatis AI</button>
-              <button class="btn btn-sm" id="btnResetRoi">Reset ROI</button>
+
+            <!-- Bar Atas Transparan di Dalam Kamera -->
+            <div class="cam-overlay-top">
+              <div class="cam-pills" id="readinessBar">
+                <div class="ready-pill" id="pillLight">Cahaya <small>—</small></div>
+                <div class="ready-pill" id="pillGlare">Silau <small>—</small></div>
+                <div class="ready-pill" id="pillCard">Kartu <small>—</small></div>
+              </div>
+              <div class="cam-top-actions">
+                <button class="cam-icon-btn" id="btnTorch" title="Senter / Flash" style="display:none" aria-label="Senter">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                </button>
+                <button class="cam-icon-btn" id="btnAutoDetect" title="Deteksi Otomatis AI" aria-label="Deteksi Otomatis">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/></svg>
+                </button>
+                <button class="cam-icon-btn" id="btnResetRoi" title="Reset Posisi Kotak" aria-label="Reset ROI">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                </button>
+              </div>
             </div>
-            <span id="scanModeBadge">Mode: Simulasi Cahaya</span>
+
+            <!-- Badge Mode Ringkas di Bawah Viewfinder -->
+            <div class="cam-overlay-bottom">
+              <span class="cam-mode-chip" id="scanModeBadge">Simulasi Cahaya</span>
+              <span class="cam-tip-chip">Miringkan HP 10–15° hindari silau</span>
+            </div>
           </div>
 
-          <div class="toggle-line">
-            <span>Low-Light Boost Otomatis (angkat pencahayaan redup sebelum kalibrasi)</span>
-            <input type="checkbox" id="lowLightBoostToggle" checked />
+          <!-- Dock Shutter ala iOS Camera -->
+          <div class="cam-shutter-dock">
+            <button class="cam-dock-btn" id="btnUploadTrigger" type="button">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              <span>Galeri</span>
+            </button>
+            <input type="file" id="fileUploadInput" accept="image/*" hidden />
+
+            <!-- Tombol Shutter Bulat Besar -->
+            <button class="cam-shutter-btn" id="btnAnalyzeScan" type="button" title="Potret & Analisis AI" aria-label="Potret dan Analisis AI">
+              <span class="cam-shutter-inner"></span>
+            </button>
+            <button class="cam-shutter-btn cam-shutter-live" id="btnCaptureFrame" type="button" style="display:none" title="Potret 5-Frame" aria-label="Potret 5 Frame">
+              <span class="cam-shutter-inner"></span>
+            </button>
+
+            <button class="cam-dock-btn" id="btnStartCamera" type="button">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span>Kamera</span>
+            </button>
           </div>
 
-          <div class="demo-strip">
-            <div class="field">
-              <label for="demoScenarioSelect">Simulasi Skenario Patch</label>
-              <select id="demoScenarioSelect"></select>
+          <!-- Pengaturan Simulasi & Kalibrasi Dirapikan dalam Drawer -->
+          <details class="cam-settings-drawer">
+            <summary>
+              <span>Pengaturan Simulasi &amp; Kalibrasi AI</span>
+              <span class="drawer-chevron">▾</span>
+            </summary>
+            <div class="cam-settings-body">
+              <div class="toggle-line" style="margin-top:0">
+                <span>Low-Light Boost Otomatis</span>
+                <input type="checkbox" id="lowLightBoostToggle" checked />
+              </div>
+              <div class="grid-2 mt-12">
+                <div class="field">
+                  <label for="demoScenarioSelect">Skenario Demo Patch</label>
+                  <select id="demoScenarioSelect"></select>
+                </div>
+                <div class="field">
+                  <label for="demoLightingSelect">Simulasi Cahaya</label>
+                  <select id="demoLightingSelect"></select>
+                </div>
+              </div>
+              <div class="grid-2 mt-12">
+                <div class="field">
+                  <label for="calModeSelect">Metode Kalibrasi AI</label>
+                  <select id="calModeSelect">
+                    <option value="ccm">CCM Affine 3×4 (Terbaik)</option>
+                    <option value="wb">White Balance (Von Kries)</option>
+                    <option value="none">Tanpa Kalibrasi (RAW)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="reactionMinuteInput">Waktu Reaksi (menit)</label>
+                  <input type="number" id="reactionMinuteInput" min="0" max="45" value="15" />
+                </div>
+              </div>
             </div>
-            <div class="field">
-              <label for="demoLightingSelect">Uji Bias Cahaya</label>
-              <select id="demoLightingSelect"></select>
-            </div>
-          </div>
-
-          <div class="controls-bar">
-            <div class="field">
-              <label for="calModeSelect">Metode Kalibrasi AI</label>
-              <select id="calModeSelect">
-                <option value="ccm">CCM Affine 3×4 (Paling Akurat)</option>
-                <option value="wb">White Balance (Von Kries)</option>
-                <option value="none">Tanpa Kalibrasi (RAW)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="reactionMinuteInput">Menit</label>
-              <input type="number" id="reactionMinuteInput" min="0" max="45" value="15" />
-            </div>
-            <button class="btn btn-accent" id="btnAnalyzeScan">Analisis AI</button>
-          </div>
+          </details>
         </div>
 
+        <!-- Kanan: Hasil Analisis AI -->
         <div class="card">
           <div class="card-header">
             <div>
